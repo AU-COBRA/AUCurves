@@ -1604,55 +1604,19 @@ Section BLS12_377_PairingHelpers.
         bls377_beta bls377_xi_re bls377_xi_im fp6_prefix fp2_prefix.
 
     Instance spec_of_Fp6_mul_by_v : spec_of "bls377_Fp6_mul_by_v" :=
-      DodecicFieldExtensionsSqr.spec_of_Fp6_mul_by_v
+      DodecicFieldExtensions.spec_of_Fp6_mul_by_v
         (prime_parameters := bls377_pf_params) (F_representation := bls377_Fp_rep)
         bls377_beta bls377_xi_re bls377_xi_im fp6_prefix fp2_prefix.
 
-    (* Fp6 loose → tight bounds conversion.
-       At the Fp level, loose and tight bounds are equivalent (bounds_equiv).
-       Here we use relax_bounds in both directions: loose → tight via the
-       inverse direction obtained by @AbstractField.relax_bounds applied to
-       the tight rep.
-       VERIFY: if relax_bounds only goes tight→loose, replace with the
-       CubicFieldExtensions version used in PairingFieldOps:
-         unfold Fp6_bounded, bounded_by, Fp6_field_representation in *;
-         simpl in *; destruct H as [[? ?] [[? ?] [? ?]]];
-         repeat split; apply bounds_equiv; assumption. *)
+    (* Fp6 loose → tight bounds.  The loose and tight bounds of the bls377 Fp
+       representation are convertible, hence so are those of Fp6. *)
     Local Lemma Fp6_bounds_tight_of_loose_bls377
       (fe : @AbstractField.felem _ bls377_Fp6_params' _ _ _ _ bls377_Fp6_rep') :
       @AbstractField.bounded_by _ bls377_Fp6_params' _ _ _ _ bls377_Fp6_rep'
         (@AbstractField.loose_bounds _ bls377_Fp6_params' _ _ _ _ bls377_Fp6_rep') fe ->
       @AbstractField.bounded_by _ bls377_Fp6_params' _ _ _ _ bls377_Fp6_rep'
         (@AbstractField.tight_bounds _ bls377_Fp6_params' _ _ _ _ bls377_Fp6_rep') fe.
-    Proof.
-      (* For bls377, Fp tight_bounds = loose_bounds (the rep_ok proof is the identity).
-         Unfold to Fp level and use that each Fp bounded_by loose = bounded_by tight. *)
-      intros H.
-      (* Unfold Fp6 bounded_by/bounds to 6 Fp bounded_by goals *)
-      cbv [AbstractField.bounded_by AbstractField.tight_bounds AbstractField.loose_bounds
-           bls377_Fp6_rep' bls377_Fp6_params'
-           CubicFieldExtensionsSpecs.Fp6_field_representation
-           CubicFieldExtensionsSpecs.Fp6_field_parameters
-           CubicFieldExtensionsSpecs.c0_felem CubicFieldExtensionsSpecs.c1_felem
-           CubicFieldExtensionsSpecs.c2_felem
-           QuadraticFieldExtensionsSpecs.Fp2_field_representation
-           QuadraticFieldExtensionsSpecs.Fp2_field_parameters
-           QuadraticFieldExtensionsSpecs.fst_felem
-           QuadraticFieldExtensionsSpecs.snd_felem
-           bls377_beta bls377_xi_re bls377_xi_im] in *.
-      cbv beta in *.
-      (* Fp6 bounded_by at Fp level: (A00 /\ A01) /\ ((A10 /\ A11) /\ (A20 /\ A21)).
-         For bls377, Fp loose_bounds = tight_bounds, so we just re-fold after cbv. *)
-      destruct H as [[H00 H01] [[H10 H11] [H20 H21]]].
-      (* Each H_ij : Fp_loose_bounded x; goal: Fp_tight_bounded x.
-         Since bls377_Fp_rep_ok.relax_bounds is the identity (tight=loose),
-         we just apply it to coerce — or directly pass by assumption. *)
-      (* After cbv above, Fp loose_bounds = tight_bounds for bls377, so each H is
-         already of the right tight type. Unfold one more layer and use assumption. *)
-      cbv [AbstractField.bounded_by AbstractField.tight_bounds AbstractField.loose_bounds
-           bls377_Fp_rep] in *.
-      repeat split; assumption.
-    Qed.
+    Proof. intros H. exact H. Qed.
 
     (* Fp6 FElem length helper, instantiated for bls377. *)
     Local Notation Fp6_fsw377 :=
@@ -1790,11 +1754,8 @@ Section BLS12_377_PairingHelpers.
       destruct Hbc12 as [m_bc1 [m_bc2 [[? Hd_bc12] [Hbc1 Hbc2]]]]. subst.
 
       (* Split b.c2 (Fp2) into two Fp halves for from_word calls *)
-      apply FElem_Fp2_split_in_sep in Hbc2.
-      (* Hbc2 now: (FElem_Fp (a_b+c2off) (fst ..) * (FElem_Fp (a_b+c2off+fpoff) (snd ..) * emp)) *)
-      destruct Hbc2 as [m_bc2f [m_bc2r [[Heq_bc2 Hd_bc2f] [Hbc2f Hbc2r]]]].
-      destruct Hbc2r as [m_bc2s [m_empty [[Heq_bc2s Hd_bc2s] [Hbc2s _]]]].
-      subst m_empty m_bc2r.
+      pose proof (QuadraticFieldExtensions.Fp2_raw_FElem_split bls377_beta fp2_prefix _ _ m_bc2 Hbc2)
+        as [m_bc2f [m_bc2s [[Heq_bc2 Hd_bc2f] [Hbc2f Hbc2s]]]]. subst m_bc2.
 
       (* Decompose Fp12 a bounds into Fp6 bounds *)
       change (@AbstractField.bounded_by _ bls377_Fp12_params' _ _ _ _ bls377_Fp12_rep')
@@ -1844,75 +1805,45 @@ Section BLS12_377_PairingHelpers.
                     (FElem_Fp6 a_t0 t0_init ⋆
                      (FElem_Fp6 a_t1 t1_init ⋆
                       (FElem_Fp6 a_t2 t2_init ⋆
-                       FElem_Fp6 a_u u_init)))))))))))))))) mCombU).
+                       FElem_Fp6 a_u u_init))))))))))))))) mCombU).
       { subst FE2 mCombU mCombT2 mCombT1 mCombT0 mCombB.
+        split_all_disjointness.
         rewrite <- ?map.putmany_assoc.
         exists m_out0.
-        exists (map.putmany m_out1 (map.putmany m_a0 (map.putmany m_a1
-          (map.putmany m_ell0 (map.putmany m_ell2 (map.putmany m_ell4
-            (map.putmany m_rr (map.putmany m_bc0 (map.putmany m_bc1
-              (map.putmany m_bc2f (map.putmany m_bc2s
-                (map.putmany mStkT0 (map.putmany mStkT1
-                  (map.putmany mStkT2 mStkU)))))))))))))).
+        eexists.
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Hfe_out0 |].
         exists m_out1.
-        exists (map.putmany m_a0 (map.putmany m_a1
-          (map.putmany m_ell0 (map.putmany m_ell2 (map.putmany m_ell4
-            (map.putmany m_rr (map.putmany m_bc0 (map.putmany m_bc1
-              (map.putmany m_bc2f (map.putmany m_bc2s
-                (map.putmany mStkT0 (map.putmany mStkT1
-                  (map.putmany mStkT2 mStkU)))))))))))).
+        eexists.
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Hfe_out1 |].
         exists m_a0.
-        exists (map.putmany m_a1 (map.putmany m_ell0 (map.putmany m_ell2
-          (map.putmany m_ell4 (map.putmany m_rr (map.putmany m_bc0
-            (map.putmany m_bc1 (map.putmany m_bc2f (map.putmany m_bc2s
-              (map.putmany mStkT0 (map.putmany mStkT1
-                (map.putmany mStkT2 mStkU)))))))))))).
+        eexists.
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Hfe_a0 |].
         exists m_a1.
-        exists (map.putmany m_ell0 (map.putmany m_ell2 (map.putmany m_ell4
-          (map.putmany m_rr (map.putmany m_bc0 (map.putmany m_bc1
-            (map.putmany m_bc2f (map.putmany m_bc2s
-              (map.putmany mStkT0 (map.putmany mStkT1
-                (map.putmany mStkT2 mStkU)))))))))).
+        eexists.
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Hfe_a1 |].
         exists m_ell0.
-        exists (map.putmany m_ell2 (map.putmany m_ell4 (map.putmany m_rr
-          (map.putmany m_bc0 (map.putmany m_bc1 (map.putmany m_bc2f
-            (map.putmany m_bc2s (map.putmany mStkT0 (map.putmany mStkT1
-              (map.putmany mStkT2 mStkU)))))))))).
+        eexists.
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Hfe_ell0 |].
         exists m_ell2.
-        exists (map.putmany m_ell4 (map.putmany m_rr (map.putmany m_bc0
-          (map.putmany m_bc1 (map.putmany m_bc2f (map.putmany m_bc2s
-            (map.putmany mStkT0 (map.putmany mStkT1
-              (map.putmany mStkT2 mStkU))))))))).
+        eexists.
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Hfe_ell2 |].
         exists m_ell4.
-        exists (map.putmany m_rr (map.putmany m_bc0 (map.putmany m_bc1
-          (map.putmany m_bc2f (map.putmany m_bc2s (map.putmany mStkT0
-            (map.putmany mStkT1 (map.putmany mStkT2 mStkU)))))))).
+        eexists.
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Hfe_ell4 |].
         exists m_rr.
-        exists (map.putmany m_bc0 (map.putmany m_bc1 (map.putmany m_bc2f
-          (map.putmany m_bc2s (map.putmany mStkT0 (map.putmany mStkT1
-            (map.putmany mStkT2 mStkU))))))).
+        eexists.
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Hrr |].
         exists m_bc0.
-        exists (map.putmany m_bc1 (map.putmany m_bc2f (map.putmany m_bc2s
-          (map.putmany mStkT0 (map.putmany mStkT1 (map.putmany mStkT2 mStkU)))))).
+        eexists.
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Hbc0 |].
         exists m_bc1.
-        exists (map.putmany m_bc2f (map.putmany m_bc2s
-          (map.putmany mStkT0 (map.putmany mStkT1 (map.putmany mStkT2 mStkU))))).
+        eexists.
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Hbc1 |].
         exists m_bc2f.
-        exists (map.putmany m_bc2s
-          (map.putmany mStkT0 (map.putmany mStkT1 (map.putmany mStkT2 mStkU)))).
+        eexists.
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Hbc2f |].
         exists m_bc2s.
-        exists (map.putmany mStkT0 (map.putmany mStkT1 (map.putmany mStkT2 mStkU))).
+        eexists.
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Hbc2s |].
         exists mStkT0, (map.putmany mStkT1 (map.putmany mStkT2 mStkU)).
         split; [split; [reflexivity | map_disjoint_auto] |]. split; [exact Ht0_felem |].
@@ -1945,7 +1876,7 @@ Section BLS12_377_PairingHelpers.
       repeat straightline.
       eapply Semantics.weaken_call.
       1: { unfold spec_of_Fp2_felem_copy, AbstractField.spec_of_felem_copy in HFp2copy.
-           eapply (HFp2copy a_b pell0 (c0_felem b_val) ell0 _ tr).
+           eapply (HFp2copy a_b pell0 (c0_felem b_val) ell0 _ _ tr).
            split; pose proof Hsep as H'; ecancel_assumption. }
       intros t1 m1 rets1 [Hrets1 [Htr1 Hsep1]].
       subst rets1. symmetry in Htr1. subst t1.
@@ -1962,7 +1893,7 @@ Section BLS12_377_PairingHelpers.
       eapply Semantics.weaken_call.
       1: { unfold spec_of_Fp2_felem_copy, AbstractField.spec_of_felem_copy in HFp2copy.
            eapply (HFp2copy (word.add a_b fp6_c1_off) pell2
-             (c1_felem b_val) ell2 _ tr).
+             (c1_felem b_val) ell2 _ _ tr).
            split; pose proof Hsep1 as H'; ecancel_assumption. }
       intros t2 m2 rets2 [Hrets2 [Htr2 Hsep2]].
       subst rets2. symmetry in Htr2. subst t2.
@@ -2106,29 +2037,24 @@ Section BLS12_377_PairingHelpers.
         @AbstractField.bounded_by _ bls377_Fp6_params' _ _ _ _ bls377_Fp6_rep'
           (@AbstractField.tight_bounds _ bls377_Fp6_params' _ _ _ _ bls377_Fp6_rep')
           (ell0 ++ ell2 ++ (fw3 ++ fw4))).
-      { cbv [AbstractField.bounded_by AbstractField.tight_bounds
-             bls377_Fp6_rep' bls377_Fp6_params'
-             CubicFieldExtensionsSpecs.Fp6_field_representation
-             CubicFieldExtensionsSpecs.Fp6_field_parameters
-             CubicFieldExtensionsSpecs.c0_felem CubicFieldExtensionsSpecs.c1_felem
-             CubicFieldExtensionsSpecs.c2_felem].
-        cbv beta.
-        rewrite (firstn_app' _ _ _ Hlen_ell0_fp2).
-        rewrite (QuadraticFieldExtensions.skipn_app _ _ _ Hlen_ell0_fp2).
-        rewrite (firstn_app' _ _ _ Hlen_ell2_fp2).
-        rewrite (QuadraticFieldExtensions.skipn_app _ _ _ Hlen_ell2_fp2).
-        split; [exact Hbell0 |].
-        split; [exact Hbell2 |].
-        (* b.c2 = fw3++fw4 from from_word(0) — tight bounds *)
-        cbv [AbstractField.bounded_by AbstractField.tight_bounds
-             bls377_Fp2_rep' bls377_Fp2_params'
+      { unfold bls377_Fp6_rep', bls377_Fp6_params'.
+        cbn [AbstractField.bounded_by AbstractField.tight_bounds
+             CubicFieldExtensionsSpecs.Fp6_field_representation].
+        rewrite (CubicFieldExtensions.c0_felem_app bls377_beta fp2_prefix
+                   ell0 ell2 (fw3 ++ fw4) Hlen_ell0_fp2).
+        rewrite (CubicFieldExtensions.c1_felem_app bls377_beta fp2_prefix
+                   ell0 ell2 (fw3 ++ fw4) Hlen_ell0_fp2 Hlen_ell2_fp2).
+        rewrite (CubicFieldExtensions.c2_felem_app bls377_beta fp2_prefix
+                   ell0 ell2 (fw3 ++ fw4) Hlen_ell0_fp2 Hlen_ell2_fp2).
+        split; [exact Hbell0 |]. split; [exact Hbell2 |].
+        (* b.c2 = fw3 ++ fw4 from from_word(0): tight bounds *)
+        unfold bls377_Fp2_rep', bls377_Fp2_params'.
+        cbn [AbstractField.bounded_by AbstractField.tight_bounds
              QuadraticFieldExtensionsSpecs.Fp2_field_representation
-             QuadraticFieldExtensionsSpecs.Fp2_field_parameters
-             QuadraticFieldExtensionsSpecs.fst_felem
-             QuadraticFieldExtensionsSpecs.snd_felem].
-        cbv beta.
-        rewrite (firstn_app' _ _ _ Hlen_fw3).
-        rewrite (QuadraticFieldExtensions.skipn_app _ _ _ Hlen_fw3).
+             CubicFieldExtensionsSpecs.Fp2_repr_inst].
+        cbv [QuadraticFieldExtensionsSpecs.fst_felem QuadraticFieldExtensionsSpecs.snd_felem].
+        rewrite (QuadraticFieldExtensions.firstn_app' _ _ _ Hlen_fw3),
+                (QuadraticFieldExtensions.skipn_app _ _ _ Hlen_fw3).
         split; [exact Hbound3 | exact Hbound4]. }
 
       (* Running sep for calls 5-11: repackage m4 with b joined *)
@@ -2151,7 +2077,7 @@ Section BLS12_377_PairingHelpers.
                       = (m_b0 ∪ m_b1 ∪ m_b2) ∪ m_brest
            and Hfe_b : FElem_Fp6 a_b (ell0++ell2++(fw3++fw4)) (m_b0 ∪ m_b1 ∪ m_b2).
            So (FElem_Fp6 a_b ... ⋆ Hbrest) m4 holds explicitly. *)
-        assert (Hb_in : (FElem_Fp6 a_b (ell0 ++ ell2 ++ (fw3 ++ fw4)) ⋆ _) m4).
+        eassert (Hb_in : (FElem_Fp6 a_b (ell0 ++ ell2 ++ (fw3 ++ fw4)) ⋆ _) m4).
         { exists (map.putmany m_b0 (map.putmany m_b1 m_b2)), m_brest.
           split; [split |].
           { (* m4 = (m_b0 ∪ m_b1 ∪ m_b2) ∪ m_brest.
@@ -2297,8 +2223,8 @@ Section BLS12_377_PairingHelpers.
       { pose proof Hsep11 as H'. ecancel_assumption. }
       destruct Hu_sep as [m_u [m_notu [[Heq_u Hd_u] [Hfu Hnotu]]]].
       exists m_notu, m_u.
-      split. { exact (@AbstractField.FElem_to_bytes _ bls377_Fp6_params' _ _ _ _ bls377_Fp6_rep'
-                wordok mapok a_u u_val m_u Hfu). }
+      split. { exact (@AbstractField.FElem_to_bytes _ _ _ _ wordok mapok _
+                bls377_Fp6_params' bls377_Fp6_rep' a_u u_val m_u Hfu). }
       split. { split.
         { rewrite map.putmany_comm by exact (proj1 (map.disjoint_comm _ _) Hd_u).
           exact Heq_u. }
@@ -2309,8 +2235,8 @@ Section BLS12_377_PairingHelpers.
       { pose proof Hnotu as H'. ecancel_assumption. }
       destruct Ht2_sep as [m_t2 [m_nott2 [[Heq_t2 Hd_t2] [Hft2 Hnott2]]]].
       exists m_nott2, m_t2.
-      split. { exact (@AbstractField.FElem_to_bytes _ bls377_Fp6_params' _ _ _ _ bls377_Fp6_rep'
-                wordok mapok a_t2 t2_val m_t2 Hft2). }
+      split. { exact (@AbstractField.FElem_to_bytes _ _ _ _ wordok mapok _
+                bls377_Fp6_params' bls377_Fp6_rep' a_t2 t2_val m_t2 Hft2). }
       split. { split.
         { rewrite map.putmany_comm by exact (proj1 (map.disjoint_comm _ _) Hd_t2).
           exact Heq_t2. }
@@ -2321,8 +2247,8 @@ Section BLS12_377_PairingHelpers.
       { pose proof Hnott2 as H'. ecancel_assumption. }
       destruct Ht1_sep as [m_t1 [m_nott1 [[Heq_t1 Hd_t1] [Hft1 Hnott1]]]].
       exists m_nott1, m_t1.
-      split. { exact (@AbstractField.FElem_to_bytes _ bls377_Fp6_params' _ _ _ _ bls377_Fp6_rep'
-                wordok mapok a_t1 t1_val2 m_t1 Hft1). }
+      split. { exact (@AbstractField.FElem_to_bytes _ _ _ _ wordok mapok _
+                bls377_Fp6_params' bls377_Fp6_rep' a_t1 t1_val2 m_t1 Hft1). }
       split. { split.
         { rewrite map.putmany_comm by exact (proj1 (map.disjoint_comm _ _) Hd_t1).
           exact Heq_t1. }
@@ -2333,8 +2259,8 @@ Section BLS12_377_PairingHelpers.
       { pose proof Hnott1 as H'. ecancel_assumption. }
       destruct Ht0_sep as [m_t0 [m_nott0 [[Heq_t0 Hd_t0] [Hft0 Hnott0]]]].
       exists m_nott0, m_t0.
-      split. { exact (@AbstractField.FElem_to_bytes _ bls377_Fp6_params' _ _ _ _ bls377_Fp6_rep'
-                wordok mapok a_t0 t0_val m_t0 Hft0). }
+      split. { exact (@AbstractField.FElem_to_bytes _ _ _ _ wordok mapok _
+                bls377_Fp6_params' bls377_Fp6_rep' a_t0 t0_val m_t0 Hft0). }
       split. { split.
         { rewrite map.putmany_comm by exact (proj1 (map.disjoint_comm _ _) Hd_t0).
           exact Heq_t0. }
@@ -2346,8 +2272,8 @@ Section BLS12_377_PairingHelpers.
       { pose proof Hnott0 as H'. ecancel_assumption. }
       destruct Hb_sep2 as [m_b [m_notb [[Heq_b Hd_b] [Hfb Hnotb]]]].
       exists m_notb, m_b.
-      split. { exact (@AbstractField.FElem_to_bytes _ bls377_Fp6_params' _ _ _ _ bls377_Fp6_rep'
-                wordok mapok a_b (ell0 ++ ell2 ++ (fw3 ++ fw4)) m_b Hfb). }
+      split. { exact (@AbstractField.FElem_to_bytes _ _ _ _ wordok mapok _
+                bls377_Fp6_params' bls377_Fp6_rep' a_b (ell0 ++ ell2 ++ (fw3 ++ fw4)) m_b Hfb). }
       split. { split.
         { rewrite map.putmany_comm by exact (proj1 (map.disjoint_comm _ _) Hd_b).
           exact Heq_b. }
@@ -2428,8 +2354,8 @@ Section BLS12_377_PairingHelpers.
         (ex_intro _ m_a0' (ex_intro _ m_a1'
           (conj (conj eq_refl Hd_a01) (conj Ha0' Ha1'))))) as Hfe_a_joined.
       rewrite (DodecicFieldExtensions.Fp12_list_decomp
-        bls377_beta bls377_xi_re bls377_xi_im
-        fp12_prefix fp6_prefix fp2_prefix) in Hfe_a_joined.
+        (prime_parameters := bls377_pf_params) (F_representation := bls377_Fp_rep) a)
+        in Hfe_a_joined.
 
       exists (out0_val ++ out1_val).
 
@@ -2462,12 +2388,8 @@ Section BLS12_377_PairingHelpers.
         cbv beta.
         rewrite (firstn_app' _ _ _ Hlen_out0).
         rewrite (QuadraticFieldExtensions.skipn_app _ _ _ Hlen_out0).
-        (* After full cbv, Fp12 loose = Fp6 loose = Fp2 loose = Fp tight
-           because bls377 uses the same bounds at all levels.
-           The Hbound8 and Hbound11 are Fp6 tight, which cbv-reduces to
-           the same value as Fp6 loose after unfolding via bls377_Fp_rep. *)
-        cbv [AbstractField.bounded_by AbstractField.tight_bounds AbstractField.loose_bounds
-             bls377_Fp_rep bls377_field_representation] in Hbound8, Hbound11.
+        (* The Fp6 output bounds of the add spec and the Fp6 loose bounds of
+           bls377 are convertible. *)
         exact (conj Hbound8 Hbound11). }
 
       (* sep: FElem_Fp12 pout * FElem_Fp12 pa * inputs * Rr.

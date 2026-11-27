@@ -119,6 +119,9 @@ Proof. exact I. Qed.
 Require Import Bedrock.Field.PairingTheory.Projective.
 Require Import Bedrock.Field.PairingTheory.CanonicityHelpers.
 Require Import Bedrock.Field.PairingTheory.Fp2ZAlgebra.
+Require Import Bedrock.Field.PairingTheory.FProjBridge.
+Require Import Bedrock.Field.PairingTheory.FProjFp2.
+From Stdlib Require Import Ring Field.
 
 (** The side conditions packaged as a single [ProjFieldOps_simulates]
     hypothesis.  Each concrete [pops] instance discharges these
@@ -366,10 +369,11 @@ End ProjEqAffine.
     [ZModTower] use site).  Option A is a surgical change but the
     canonicity plumbing pollutes the theorem statement.
 
-    Neither is a quick fix.  Staying with [Admitted] here; the
-    scaffold (three admits + Qed'd corollary + five per-curve
-    Qed'd witnesses) is structurally complete and makes the
-    closing obligation concrete. *)
+    The path taken is Option A for the hypotheses (canonicity is part
+    of [proj_affine_rel]) and Option B for the algebra: [FProjFp2]
+    makes [F q * F q] a Rocq field, and [zproj_double_simulates_canonical]
+    and [zproj_add_simulates_canonical] below transport their goals into
+    it and close them by [field]. *)
 
 (** The canonicity-based discharge path for the [zproj_*] admits
     lives in a sibling file (see [CanonicityHelpers.v]).  Kept out
@@ -467,6 +471,8 @@ Section ZProjDoubleSim.
           (q_3mod4 : Z.pos q mod 4 = 3).
   Context (ml : Fp2_Z -> Fp2_Z -> Fp2_Z -> Z -> Z -> Fp12_Z).
 
+  Add Field _K_fld : (@K_field q prime_q q_3mod4).
+
   (** [Ny ≠ 0] is a per-curve fact: the Miller loop iterate never hits
       2-torsion because the Miller loop length divides r (the subgroup
       order), and r ≠ 2 for all pairing curves.  We axiomatise it here
@@ -521,8 +527,8 @@ Section ZProjDoubleSim.
            [TZ ≠ 0]), and [TZ ≠ 0], by [zfp2_nonzero_mul] (Fp2ZAlgebra)
            [NZ ≠ 0].
 
-      Each step is mechanical given the helpers above; the proof body
-      is left admitted pending the substantial bookkeeping (~150 LoC). *)
+      The proof below carries out steps 2 and 3 in the field [K] of
+      [FProjFp2]. *)
   Lemma zproj_double_simulates_canonical :
     forall (f : Fp12_Z) (Tx Ty TX TY TZ : Fp2_Z) (Px Py : Z),
       z_proj_affine_rel c ml Tx Ty TX TY TZ ->
@@ -561,19 +567,76 @@ Section ZProjDoubleSim.
     split; [| split].
     - (* Conjunct 1: fp = fa, slopes + lines match. *)
       reflexivity.
-    - (* Conjunct 2: proj_affine_rel preservation.
-         The equations Nx * NZ^2 = NX, Ny * NZ^3 = NY are proved
-         over F q in [FProjAlgebra.zproj_double_preserves_{x,y}];
-         lifting to Fp2_Z requires the F-bridge [FProjBridge] and
-         an Fp2-level injectivity lemma [fp2_canonical_eq] not yet
-         proved.  See the outer commentary for the closing path. *)
-      admit.
+    - (* Conjunct 2: proj_affine_rel preservation.  The equations
+         Nx * NZ^2 = NX and Ny * NZ^3 = NY are transported into the
+         field [K] of [FProjFp2] and closed by [field]; its one side
+         condition is 2 * Ty <> 0.  Canonicity holds because every
+         output is a [zfp2] operation. *)
+      unfold proj_affine_rel.
+      cbn [Projective.base_ops zproj_ops zmod_ops fp2_mul fp2_sqr] in *.
+      unfold canonical_fp2_z in *. rewrite <- q_eq in *.
+      assert (Hpos : 0 < Z.pos q) by lia.
+      pose proof (f_equal (fp2z_to_F q) HX) as HXF.
+      pose proof (f_equal (fp2z_to_F q) HY) as HYF.
+      tF_rewrite_in HXF. tF_rewrite_in HYF.
+      assert (HTZK : fp2z_to_F q TZ <> kzero)
+        by (apply (@tF_nonzero q prime_q q_3mod4); assumption).
+      assert (HTyK : fp2z_to_F q Ty <> kzero)
+        by (apply (@tF_nonzero q prime_q q_3mod4); assumption).
+      split; [| split]; [ | | refine (conj _ (conj _ (conj _ (conj _ _)))); fp2_canon ].
+      all: apply (@tF_inj q); [fp2_canon | fp2_canon |]; tF_rewrite;
+           rewrite <- HXF, <- HYF;
+           match goal with |- ?a = ?b => change (@eq K a b) end; field;
+           replace (kadd (fp2z_to_F q Ty) (fp2z_to_F q Ty))
+             with (kmul (kadd kone kone) (fp2z_to_F q Ty)) by ring;
+           apply (@kmul_nonzero q prime_q q_3mod4);
+             [apply (@ktwo_nonzero q prime_q q_3mod4) | exact HTyK].
     - (* Conjunct 3: proj_nonzero_rel for the new (Ny, NZ).
-         Ny ≠ 0 is by the [double_Ny_nonzero] hypothesis.
-         NZ = (TY+TZ)^2 - TY^2 - TZ^2 = 2*TY*TZ ≠ 0 by integral domain.
-         TY ≠ 0 follows from Ty ≠ 0 and TZ ≠ 0 via HY. *)
-      admit.
-  Admitted.
+         NZ = (TY+TZ)^2 - TY^2 - TZ^2 = 2*TY*TZ, nonzero in the field [K]
+         since TY = Ty * TZ^3.  The affine Ny is nonzero because
+         NY = Ny * NZ^3 and NY <> 0 ([double_Ny_nonzero]). *)
+      unfold proj_nonzero_rel.
+      cbn [Projective.base_ops zproj_ops zmod_ops fp2_zero] in *.
+      unfold canonical_fp2_z in *. rewrite <- q_eq in *.
+      assert (Hpos : 0 < Z.pos q) by lia.
+      pose proof (f_equal (fp2z_to_F q) HX) as HXF.
+      pose proof (f_equal (fp2z_to_F q) HY) as HYF.
+      tF_rewrite_in HXF. tF_rewrite_in HYF.
+      assert (HTZK : fp2z_to_F q TZ <> kzero)
+        by (apply (@tF_nonzero q prime_q q_3mod4); assumption).
+      assert (HTyK : fp2z_to_F q Ty <> kzero)
+        by (apply (@tF_nonzero q prime_q q_3mod4); assumption).
+      assert (HTYK : fp2z_to_F q TY <> kzero).
+      { rewrite <- HYF. apply (@kmul_nonzero q prime_q q_3mod4); [exact HTyK |].
+        apply (@kmul_nonzero q prime_q q_3mod4); [| exact HTZK].
+        apply (@kmul_nonzero q prime_q q_3mod4); exact HTZK. }
+      match goal with |- ?nz <> (0, 0) /\ ?ny <> (0, 0) =>
+        set (NZz := nz); set (Nyz := ny) end.
+      assert (HNZ : NZz <> (0, 0)).
+      { intro E. apply (f_equal (fp2z_to_F q)) in E. unfold NZz in E.
+        tF_rewrite_in E. rewrite tF_zero in E.
+        assert (E2 : kmul (kmul (kadd kone kone) (fp2z_to_F q TY)) (fp2z_to_F q TZ) = kzero)
+          by (rewrite <- E; ring).
+        revert E2. apply (@kmul_nonzero q prime_q q_3mod4); [| exact HTZK].
+        apply (@kmul_nonzero q prime_q q_3mod4);
+          [apply (@ktwo_nonzero q prime_q q_3mod4) | exact HTYK]. }
+      split; [exact HNZ |].
+      intro E. apply HNy.
+      apply (@tF_inj q); [fp2_canon | unfold fp2_canonical; cbn [fst snd]; lia |].
+      rewrite tF_zero.
+      match goal with |- ?a = ?b => change (@eq K a b) end.
+      assert (Ez : fp2z_to_F q Nyz = kzero) by (rewrite E; apply tF_zero).
+      transitivity (kmul (fp2z_to_F q Nyz)
+        (kmul (kmul (fp2z_to_F q NZz) (fp2z_to_F q NZz)) (fp2z_to_F q NZz))).
+      2: { rewrite Ez. ring. }
+      unfold Nyz, NZz. tF_rewrite. rewrite <- HXF, <- HYF.
+      match goal with |- ?a = ?b => change (@eq K a b) end.
+      field.
+      replace (kadd (fp2z_to_F q Ty) (fp2z_to_F q Ty))
+        with (kmul (kadd kone kone) (fp2z_to_F q Ty)) by ring.
+      apply (@kmul_nonzero q prime_q q_3mod4);
+        [apply (@ktwo_nonzero q prime_q q_3mod4) | exact HTyK].
+  Qed.
 End ZProjDoubleSim.
 
 (** [prime_p c] is positive — derivable from primality.  Used to
@@ -640,6 +703,8 @@ Section ZProjAddSim.
           (prime_q : prime (Z.pos q))
           (q_3mod4 : Z.pos q mod 4 = 3).
   Context (ml : Fp2_Z -> Fp2_Z -> Fp2_Z -> Z -> Z -> Fp12_Z).
+
+  Add Field _K_fld : (@K_field q prime_q q_3mod4).
 
   (** [Qx * TZ^2 <> TX] ensures the mixed-addition slope denominator
       [Qx - Tx] is nonzero. *)
@@ -720,19 +785,91 @@ Section ZProjAddSim.
     split; [| split].
     - (* Conjunct 1: fp = fa.  Both compute zfp12_mul ... (ml lam Tx Ty Px Py). *)
       reflexivity.
-    - (* Conjunct 2: proj_affine_rel preservation.
-         Same closing path as in [zproj_double_simulates_canonical] —
-         lift via [FProjBridge] to F q, apply the addition analogue
-         [FProjAlgebra.zproj_add_preserves_{x,y}], use [Qx_neq_Tx]
-         to discharge the [Qx - Tx ≠ 0] precondition.  Same Fp2-level
-         injectivity infrastructure required. *)
-      admit.
+    - (* Conjunct 2: proj_affine_rel preservation, as for doubling.
+         The side condition of [field] is Qx - Tx <> 0, which follows
+         from [Qx_neq_Tx] and TX = Tx * TZ^2. *)
+      unfold proj_affine_rel.
+      cbn [Projective.base_ops zproj_ops zmod_ops fp2_mul fp2_sqr] in *.
+      pose proof (Qx_neq_Tx Tx Ty TX TY TZ Qx Qy Hrel Hnz HcQx HcQy) as HQ.
+      unfold canonical_fp2_z in *. rewrite <- q_eq in *.
+      assert (Hpos : 0 < Z.pos q) by lia.
+      pose proof (f_equal (fp2z_to_F q) HX) as HXF.
+      pose proof (f_equal (fp2z_to_F q) HY) as HYF.
+      tF_rewrite_in HXF. tF_rewrite_in HYF.
+      assert (HTZK : fp2z_to_F q TZ <> kzero)
+        by (apply (@tF_nonzero q prime_q q_3mod4); assumption).
+      assert (HQK : ksub (fp2z_to_F q Qx) (fp2z_to_F q Tx) <> kzero).
+      { intro E. apply HQ. apply (@tF_inj q); [fp2_canon | fp2_canon |].
+        tF_rewrite. rewrite <- HXF.
+        match goal with |- ?a = ?b => change (@eq K a b) end.
+        transitivity (kadd (kmul (ksub (fp2z_to_F q Qx) (fp2z_to_F q Tx))
+                             (kmul (fp2z_to_F q TZ) (fp2z_to_F q TZ)))
+                           (kmul (fp2z_to_F q Tx) (kmul (fp2z_to_F q TZ) (fp2z_to_F q TZ)))).
+        - ring.
+        - rewrite E. ring. }
+      split; [| split]; [ | | refine (conj _ (conj _ (conj _ (conj _ _)))); fp2_canon ].
+      all: apply (@tF_inj q); [fp2_canon | fp2_canon |]; tF_rewrite;
+           rewrite <- HXF, <- HYF;
+           match goal with |- ?a = ?b => change (@eq K a b) end; field;
+           exact HQK.
     - (* Conjunct 3: proj_nonzero_rel.
-         Ny ≠ 0 by [add_Ny_nonzero] hypothesis.
-         NZ = (TZ + h)^2 - z1z1 - hh = 2*TZ*h, with h = Qx*TZ^2 - TX.
-         h ≠ 0 from [Qx_neq_Tx]; TZ ≠ 0; integral domain → NZ ≠ 0. *)
-      admit.
-  Admitted.
+         NZ = (TZ + h)^2 - z1z1 - hh = 2*TZ*h with h = Qx*TZ^2 - TX
+         = (Qx - Tx)*TZ^2, nonzero in [K].  The affine Ny is nonzero
+         because NY = Ny * NZ^3 and NY <> 0 ([add_Ny_nonzero]). *)
+      unfold proj_nonzero_rel.
+      cbn [Projective.base_ops zproj_ops zmod_ops fp2_zero] in *.
+      pose proof (Qx_neq_Tx Tx Ty TX TY TZ Qx Qy Hrel Hnz HcQx HcQy) as HQ.
+      unfold canonical_fp2_z in *. rewrite <- q_eq in *.
+      assert (Hpos : 0 < Z.pos q) by lia.
+      pose proof (f_equal (fp2z_to_F q) HX) as HXF.
+      pose proof (f_equal (fp2z_to_F q) HY) as HYF.
+      tF_rewrite_in HXF. tF_rewrite_in HYF.
+      assert (HTZK : fp2z_to_F q TZ <> kzero)
+        by (apply (@tF_nonzero q prime_q q_3mod4); assumption).
+      assert (HQK : ksub (fp2z_to_F q Qx) (fp2z_to_F q Tx) <> kzero).
+      { intro E. apply HQ. apply (@tF_inj q); [fp2_canon | fp2_canon |].
+        tF_rewrite. rewrite <- HXF.
+        match goal with |- ?a = ?b => change (@eq K a b) end.
+        transitivity (kadd (kmul (ksub (fp2z_to_F q Qx) (fp2z_to_F q Tx))
+                             (kmul (fp2z_to_F q TZ) (fp2z_to_F q TZ)))
+                           (kmul (fp2z_to_F q Tx) (kmul (fp2z_to_F q TZ) (fp2z_to_F q TZ)))).
+        - ring.
+        - rewrite E. ring. }
+      assert (HhK : ksub (kmul (fp2z_to_F q Qx) (kmul (fp2z_to_F q TZ) (fp2z_to_F q TZ)))
+                      (fp2z_to_F q TX) <> kzero).
+      { replace (ksub (kmul (fp2z_to_F q Qx) (kmul (fp2z_to_F q TZ) (fp2z_to_F q TZ)))
+                  (fp2z_to_F q TX))
+          with (kmul (ksub (fp2z_to_F q Qx) (fp2z_to_F q Tx))
+                  (kmul (fp2z_to_F q TZ) (fp2z_to_F q TZ)))
+          by (rewrite <- HXF; ring).
+        apply (@kmul_nonzero q prime_q q_3mod4); [exact HQK |].
+        apply (@kmul_nonzero q prime_q q_3mod4); exact HTZK. }
+      match goal with |- ?nz <> (0, 0) /\ ?ny <> (0, 0) =>
+        set (NZz := nz); set (Nyz := ny) end.
+      assert (HNZ : NZz <> (0, 0)).
+      { intro E. apply (f_equal (fp2z_to_F q)) in E. unfold NZz in E.
+        tF_rewrite_in E. rewrite tF_zero in E.
+        assert (E2 : kmul (kmul (kadd kone kone) (fp2z_to_F q TZ))
+                       (ksub (kmul (fp2z_to_F q Qx) (kmul (fp2z_to_F q TZ) (fp2z_to_F q TZ)))
+                          (fp2z_to_F q TX)) = kzero)
+          by (rewrite <- E; ring).
+        revert E2. apply (@kmul_nonzero q prime_q q_3mod4); [| exact HhK].
+        apply (@kmul_nonzero q prime_q q_3mod4);
+          [apply (@ktwo_nonzero q prime_q q_3mod4) | exact HTZK]. }
+      split; [exact HNZ |].
+      intro E. apply HNy.
+      apply (@tF_inj q); [fp2_canon | unfold fp2_canonical; cbn [fst snd]; lia |].
+      rewrite tF_zero.
+      match goal with |- ?a = ?b => change (@eq K a b) end.
+      assert (Ez : fp2z_to_F q Nyz = kzero) by (rewrite E; apply tF_zero).
+      transitivity (kmul (fp2z_to_F q Nyz)
+        (kmul (kmul (fp2z_to_F q NZz) (fp2z_to_F q NZz)) (fp2z_to_F q NZz))).
+      2: { rewrite Ez. ring. }
+      unfold Nyz, NZz. tF_rewrite. rewrite <- HXF, <- HYF.
+      match goal with |- ?a = ?b => change (@eq K a b) end.
+      field.
+      exact HQK.
+  Qed.
 End ZProjAddSim.
 
 (** Unconditional wrapper for the addition simulation: takes per-curve

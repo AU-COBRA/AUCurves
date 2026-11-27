@@ -426,11 +426,11 @@ Section BLSSignature.
   Variable r : Z.
 
   Hypothesis scalar_mult_injective_g2 :
-    forall a b : Z, 0 <= a < r -> 0 <= b < r ->
+    forall a b : Z, (0 <= a < r)%Z -> (0 <= b < r)%Z ->
       g2_scalar_mult a g2_gen = g2_scalar_mult b g2_gen -> a = b.
 
   Theorem keygen_injective :
-    forall sk1 sk2 : Z, 0 <= sk1 < r -> 0 <= sk2 < r ->
+    forall sk1 sk2 : Z, (0 <= sk1 < r)%Z -> (0 <= sk2 < r)%Z ->
       keygen sk1 = keygen sk2 -> sk1 = sk2.
   Proof.
     intros sk1 sk2 H1 H2 H.
@@ -450,7 +450,7 @@ Section BLSSignature.
   Hypothesis fp12_pow_injective :
     forall (P : G1) (a b : Z),
       in_G1 P -> e P g2_gen <> fp12_one ->
-      0 <= a < r -> 0 <= b < r ->
+      (0 <= a < r)%Z -> (0 <= b < r)%Z ->
       fp12_pow (e P g2_gen) a = fp12_pow (e P g2_gen) b ->
       a = b.
 
@@ -477,7 +477,7 @@ Section BLSSignature.
     forall (sk sk' : Z) (m : message),
       in_G1 (hash_to_curve m) ->
       e (hash_to_curve m) g2_gen <> fp12_one ->
-      0 <= sk < r -> 0 <= sk' < r ->
+      (0 <= sk < r)%Z -> (0 <= sk' < r)%Z ->
       verify (keygen sk') m (sign sk m) = true ->
       sk = sk'.
   Proof.

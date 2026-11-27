@@ -177,76 +177,78 @@ Definition bls12_aggregate (sigs : list G1) : G1 :=
 (** * Correctness theorems (instantiated)                              *)
 (* ================================================================== *)
 
+(** The order of the subgroups G1 and G2 of BLS12-381. *)
+Definition bls12_r : Z :=
+  0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001.
+
 (** The correctness theorems are stated under the pairing laws of
-    [Bilinearity.v] at these parameters.  Stated for all points and all
-    exponents, as here, the laws are stronger than what the optimal Ate
-    pairing satisfies (it is bilinear on the order-r subgroups only), so
-    they are hypotheses rather than axioms. *)
+    [BLSSignature.v] at these parameters: bilinearity and additivity on
+    the order-[r] subgroups, given by the predicates [in_G1] and [in_G2],
+    for exponents in [0 <= a < r], together with closure of the
+    subgroups under the operations used and membership of the hashed
+    points in G1.  The Commitments development instantiates the
+    predicates and discharges the laws. *)
 Section BLS12_Correctness.
 
+Variable in_G1 : G1 -> Prop.
+Variable in_G2 : G2 -> Prop.
+
+Local Notation in_range k := (0 <= k < bls12_r)%Z.
+
+Hypothesis g2_gen_in_G2 : in_G2 g2_generator.
+Hypothesis hash_in_G1 : forall msg : list byte, in_G1 (bls12_hash_to_curve msg).
+Hypothesis g1_add_in_G1 :
+  forall P Q : G1, in_G1 P -> in_G1 Q -> in_G1 (bls12_g1_add P Q).
+Hypothesis g1_scalar_mult_in_G1 :
+  forall (a : Z) (P : G1), in_range a -> in_G1 P -> in_G1 (bls12_g1_scalar_mult a P).
+Hypothesis g2_scalar_mult_in_G2 :
+  forall (b : Z) (Q : G2), in_range b -> in_G2 Q -> in_G2 (bls12_g2_scalar_mult b Q).
+
 Hypothesis bilinear_left :
-  forall (a : Z) (P : G1) (Q : G2),
-    pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1
-      (bls12_g1_scalar_mult a P) Q =
-    fp12_pow bls12_p_pos
-      (pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 P Q) a.
+  forall (a : Z) (P : G1) (Q : G2), in_range a -> in_G1 P -> in_G2 Q ->
+    pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 (bls12_g1_scalar_mult a P) Q =
+    fp12_pow bls12_p_pos (pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 P Q) a.
 
 Hypothesis bilinear_right :
-  forall (b : Z) (P : G1) (Q : G2),
-    pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1
-      P (bls12_g2_scalar_mult b Q) =
-    fp12_pow bls12_p_pos
-      (pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 P Q) b.
+  forall (b : Z) (P : G1) (Q : G2), in_range b -> in_G1 P -> in_G2 Q ->
+    pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 P (bls12_g2_scalar_mult b Q) =
+    fp12_pow bls12_p_pos (pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 P Q) b.
 
 Hypothesis additive_left :
-  forall (P Q : G1) (R : G2),
-    pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1
-      (bls12_g1_add P Q) R =
-    Pairing.fp12_mul bls12_p_pos
-      (pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 P R)
-      (pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 Q R).
-
-Hypothesis non_degenerate :
-  pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1
-    g1_generator g2_generator <>
-  Pairing.fp12_one bls12_p_pos.
+  forall (P Q : G1) (R : G2), in_G1 P -> in_G1 Q -> in_G2 R ->
+    pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 (bls12_g1_add P Q) R =
+    Pairing.fp12_mul bls12_p_pos (pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 P R) (pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 Q R).
 
 Hypothesis check_correct :
   forall (P1 : G1) (Q1 : G2) (P2 : G1) (Q2 : G2),
+    in_G1 P1 -> in_G2 Q1 -> in_G1 P2 -> in_G2 Q2 ->
     pairing_check bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 fp12_eq_dec
       P1 Q1 P2 Q2 = true
     <->
-    pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 P1 Q1 =
-    pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 P2 Q2.
+    pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 P1 Q1 = pairing bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1 P2 Q2.
 
 Hypothesis fp12_mul_one_r :
   forall (x : Fp12),
     Pairing.fp12_mul bls12_p_pos x (Pairing.fp12_one bls12_p_pos) = x.
 
-Hypothesis fp12_mul_assoc :
-  forall (x y z : Fp12),
-    Pairing.fp12_mul bls12_p_pos (Pairing.fp12_mul bls12_p_pos x y) z =
-    Pairing.fp12_mul bls12_p_pos x (Pairing.fp12_mul bls12_p_pos y z).
-
 (** ------------------------------------------------------------------ *)
 (** Theorem: Individual BLS12-381 signature verification is correct.
-    For any secret key sk and message msg (a byte string),
+    For any secret key sk in [0, r) and message msg (a byte string),
     bls12_verify(bls12_keygen(sk), msg, bls12_sign(sk, msg)) = true. *)
 (** ------------------------------------------------------------------ *)
 
 Theorem bls12_verify_correct :
   forall (sk : Z) (msg : list byte),
+    in_range sk ->
     bls12_verify (bls12_keygen sk) msg (bls12_sign sk msg) = true.
 Proof.
-  intros sk msg.
+  intros sk msg Hsk.
   unfold bls12_verify, bls12_keygen, bls12_sign.
-  (* verify_correct : p, gamma*3, fp12_eq_dec, g1_scalar_mult,
-     g2_scalar_mult, g2_gen, message, hash_to_curve,
-     bilinear_left, bilinear_right, check_correct *)
-  apply (verify_correct bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1
+  exact (verify_correct bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1
     fp12_eq_dec bls12_g1_scalar_mult bls12_g2_scalar_mult
-    g2_generator (list byte) bls12_hash_to_curve
-    bilinear_left bilinear_right check_correct).
+    g2_generator (list byte) bls12_hash_to_curve bls12_r in_G1 in_G2
+    g2_gen_in_G2 hash_in_G1 g1_scalar_mult_in_G1 g2_scalar_mult_in_G2
+    bilinear_left bilinear_right check_correct sk msg Hsk).
 Qed.
 
 (** ------------------------------------------------------------------ *)
@@ -255,7 +257,7 @@ Qed.
 
 Theorem bls12_aggregate_verify_correct :
   forall (sks : list Z) (msg : list byte),
-    sks <> [] ->
+    sks <> [] -> Forall (fun sk => in_range sk) sks ->
     aggregate_verify_spec bls12_p_pos gamma1_p2 gamma2_p2 coeff_p2_c1
       g2_generator (list byte) bls12_hash_to_curve
       (repeat_msg (list byte) msg (length sks))
@@ -264,16 +266,13 @@ Theorem bls12_aggregate_verify_correct :
         (sign_all bls12_p_pos bls12_g1_scalar_mult (list byte)
           bls12_hash_to_curve sks msg)).
 Proof.
-  intros sks msg Hne.
-  (* aggregate_verify_n_correct : p, gamma*3, g1_add, g1_scalar_mult,
-     g2_scalar_mult, g1_gen, g2_gen, message, hash_to_curve,
-     bilinear_left, bilinear_right, additive_left, fp12_mul_one_r,
-     sks, m, Hne *)
-  apply (aggregate_verify_n_correct bls12_p_pos gamma1_p2 gamma2_p2
+  intros sks msg Hne Hall.
+  exact (aggregate_verify_n_correct bls12_p_pos gamma1_p2 gamma2_p2
     coeff_p2_c1 bls12_g1_add bls12_g1_scalar_mult bls12_g2_scalar_mult
-    g1_generator g2_generator (list byte) bls12_hash_to_curve
+    g1_generator g2_generator (list byte) bls12_hash_to_curve bls12_r in_G1 in_G2
+    g2_gen_in_G2 hash_in_G1 g1_add_in_G1 g1_scalar_mult_in_G1
     bilinear_left bilinear_right additive_left fp12_mul_one_r
-    sks msg Hne).
+    sks msg Hne Hall).
 Qed.
 
 End BLS12_Correctness.
@@ -291,11 +290,10 @@ End BLS12_Correctness.
 (** ================================================================== *)
 (** Summary of trust assumptions:                                       *)
 (**                                                                     *)
-(**   1. Pairing laws: hypotheses of the correctness theorems           *)
+(**   1. Pairing laws on the subgroups, subgroup closure and membership *)
+(**      of the hashed points: hypotheses of the correctness theorems    *)
 (**   2. SHA-256 axiom (from SHA256_axiom.v)                            *)
-(**   3. G2 scalar multiplication (abstract)                            *)
-(**   4. Frobenius constants + fp12_eq_dec (computational)              *)
-(**   5. co-CDH for unforgeability (standard)                           *)
+(**   Unforgeability (co-CDH) is not formalized.                        *)
 (**                                                                     *)
 (** The hash-to-curve itself is fully concrete: Gallina functions       *)
 (** that compute on byte strings via SHA-256 XMD + Simplified SWU      *)

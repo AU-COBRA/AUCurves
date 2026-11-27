@@ -66,21 +66,37 @@ Section BLSSignature.
   Local Notation fp12_pow := (fp12_pow p).
 
   (** ================================================================ *)
-  (** ** Bilinearity axioms (instantiated)                               *)
+  (** ** The pairing laws on the order-r subgroups                       *)
   (** ================================================================ *)
 
-  (** We assume the axioms from Bilinearity.v hold for our parameters. *)
+  (** The optimal ate pairing is bilinear on the order-[r] subgroups
+      [G1] and [G2] only, so the laws are stated for points satisfying
+      [in_G1] and [in_G2] and for exponents in [0 <= a < r].  Secret keys
+      range over the same interval. *)
+
+  Variable r : Z.
+  Variable in_G1 : G1 -> Prop.
+  Variable in_G2 : G2 -> Prop.
+
+  Hypothesis g2_gen_in_G2 : in_G2 g2_gen.
+  Hypothesis hash_in_G1 : forall m : message, in_G1 (hash_to_curve m).
+  Hypothesis g1_add_in_G1 :
+    forall P Q : G1, in_G1 P -> in_G1 Q -> in_G1 (g1_add P Q).
+  Hypothesis g1_scalar_mult_in_G1 :
+    forall (a : Z) (P : G1), (0 <= a < r)%Z -> in_G1 P -> in_G1 (g1_scalar_mult a P).
+  Hypothesis g2_scalar_mult_in_G2 :
+    forall (b : Z) (Q : G2), (0 <= b < r)%Z -> in_G2 Q -> in_G2 (g2_scalar_mult b Q).
 
   Hypothesis bilinear_left :
-    forall (a : Z) (P : G1) (Q : G2),
+    forall (a : Z) (P : G1) (Q : G2), (0 <= a < r)%Z -> in_G1 P -> in_G2 Q ->
       e (g1_scalar_mult a P) Q = fp12_pow (e P Q) a.
 
   Hypothesis bilinear_right :
-    forall (b : Z) (P : G1) (Q : G2),
+    forall (b : Z) (P : G1) (Q : G2), (0 <= b < r)%Z -> in_G1 P -> in_G2 Q ->
       e P (g2_scalar_mult b Q) = fp12_pow (e P Q) b.
 
   Hypothesis additive_left :
-    forall (P Q : G1) (R : G2),
+    forall (P Q : G1) (R : G2), in_G1 P -> in_G1 Q -> in_G2 R ->
       e (g1_add P Q) R = fp12_mul (e P R) (e Q R).
 
   Hypothesis non_degenerate :
@@ -88,6 +104,7 @@ Section BLSSignature.
 
   Hypothesis check_correct :
     forall (P1 : G1) (Q1 : G2) (P2 : G1) (Q2 : G2),
+      in_G1 P1 -> in_G2 Q1 -> in_G1 P2 -> in_G2 Q2 ->
       pairing_check p gamma1_p2 gamma2_p2 coeff_p2_c1 fp12_eq_dec
         P1 Q1 P2 Q2 = true
       <->
@@ -100,6 +117,8 @@ Section BLSSignature.
   (** Fp12 multiplicative group: associativity. *)
   Hypothesis fp12_mul_assoc :
     forall (x y z : Fp12), fp12_mul (fp12_mul x y) z = fp12_mul x (fp12_mul y z).
+
+  Local Notation in_range sk := (0 <= sk < r)%Z.
 
   (** ================================================================ *)
   (** ** Part 1: BLS Signature Scheme Definitions                        *)
@@ -168,15 +187,26 @@ Section BLSSignature.
                              = fp12_pow(e(H(m), g2), sk) -- bilinear_right
         So e(sig, g2) = e(H(m), pk). By check_correct, verify returns true.
   *)
+  (** Side conditions: subgroup membership and exponent ranges. *)
+  Local Ltac side :=
+    repeat first
+      [ assumption
+      | apply hash_in_G1
+      | apply g2_gen_in_G2
+      | apply g1_add_in_G1
+      | apply g1_scalar_mult_in_G1
+      | apply g2_scalar_mult_in_G2 ].
+
   Theorem verify_correct :
     forall (sk : Z) (m : message),
+      in_range sk ->
       verify (keygen sk) m (sign sk m) = true.
   Proof.
-    intros sk m.
+    intros sk m Hsk.
     unfold verify, sign, keygen.
-    apply check_correct.
-    rewrite bilinear_left.
-    rewrite bilinear_right.
+    apply check_correct; try side.
+    rewrite bilinear_left by side.
+    rewrite bilinear_right by side.
     reflexivity.
   Qed.
 
@@ -186,9 +216,10 @@ Section BLSSignature.
 
   Lemma pairing_aggregate2 :
     forall (sig1 sig2 : G1) (Q : G2),
+      in_G1 sig1 -> in_G1 sig2 -> in_G2 Q ->
       e (g1_add sig1 sig2) Q = fp12_mul (e sig1 Q) (e sig2 Q).
   Proof.
-    intros. apply additive_left.
+    intros. apply additive_left; assumption.
   Qed.
 
   (** ---------------------------------------------------------------- *)
@@ -197,14 +228,15 @@ Section BLSSignature.
 
   Lemma pairing_aggregate_cons :
     forall (s : G1) (rest : list G1) (Q : G2),
-      rest <> [] ->
+      rest <> [] -> in_G1 s -> in_G1 (aggregate rest) -> in_G2 Q ->
       e (aggregate (s :: rest)) Q =
       fp12_mul (e s Q) (e (aggregate rest) Q).
   Proof.
-    intros s rest Q Hne.
-    simpl. destruct rest as [| s2 rest'].
+    intros s rest Q Hne Hs Hrest HQ.
+    destruct rest as [| s2 rest'].
     - exfalso. apply Hne. reflexivity.
-    - apply additive_left.
+    - change (aggregate (s :: s2 :: rest')) with (g1_add s (aggregate (s2 :: rest'))).
+      apply additive_left; assumption.
   Qed.
 
   (** ---------------------------------------------------------------- *)
@@ -212,20 +244,10 @@ Section BLSSignature.
   (** ---------------------------------------------------------------- *)
 
   (** If sig1 = Sign(sk1, m) and sig2 = Sign(sk2, m),
-      then e(sig1 + sig2, g2) = e(H(m), pk1) * e(H(m), pk2).
-
-      Proof:
-        e(sig1 + sig2, g2)
-          = e(sig1, g2) * e(sig2, g2)           -- additive_left
-          = fp12_pow(e(H(m),g2), sk1) * fp12_pow(e(H(m),g2), sk2)
-                                                  -- bilinear_left (twice)
-        e(H(m), pk1) * e(H(m), pk2)
-          = fp12_pow(e(H(m),g2), sk1) * fp12_pow(e(H(m),g2), sk2)
-                                                  -- bilinear_right (twice)
-        Both sides are equal.
-  *)
+      then e(sig1 + sig2, g2) = e(H(m), pk1) * e(H(m), pk2). *)
   Theorem aggregate_verify_2_correct :
     forall (sk1 sk2 : Z) (m : message),
+      in_range sk1 -> in_range sk2 ->
       let sig1 := sign sk1 m in
       let sig2 := sign sk2 m in
       let pk1 := keygen sk1 in
@@ -234,36 +256,33 @@ Section BLSSignature.
       e agg_sig g2_gen =
       fp12_mul (e (hash_to_curve m) pk1) (e (hash_to_curve m) pk2).
   Proof.
-    intros sk1 sk2 m sig1 sig2 pk1 pk2 agg_sig.
+    intros sk1 sk2 m H1 H2 sig1 sig2 pk1 pk2 agg_sig.
     subst agg_sig sig1 sig2 pk1 pk2.
     unfold sign, keygen.
-    rewrite additive_left.
-    rewrite !bilinear_left.
-    rewrite !bilinear_right.
+    rewrite additive_left by side.
+    rewrite !bilinear_left by side.
+    rewrite !bilinear_right by side.
     reflexivity.
   Qed.
 
   (** ---------------------------------------------------------------- *)
-  (** *** Theorem 2b: Aggregate verification for 2 signers (bool).     *)
+  (** *** Theorem 2b: Aggregate verification for 2 signers (spec).     *)
   (** ---------------------------------------------------------------- *)
 
-  (** Same as above but stated as a pairing_check returning true.
-      Uses the fact that e(H(m), pk1) * e(H(m), pk2)
-      = e(H(m), pk1 + pk2) when we have additive right.
-      Instead we state the spec-level equality. *)
   Theorem aggregate_verify_2_spec :
     forall (sk1 sk2 : Z) (m : message),
+      in_range sk1 -> in_range sk2 ->
       aggregate_verify_spec
         [m; m]
         [keygen sk1; keygen sk2]
         (g1_add (sign sk1 m) (sign sk2 m)).
   Proof.
-    intros sk1 sk2 m.
+    intros sk1 sk2 m H1 H2.
     unfold aggregate_verify_spec. simpl.
     unfold sign, keygen.
-    rewrite additive_left.
-    rewrite !bilinear_left.
-    rewrite !bilinear_right.
+    rewrite additive_left by side.
+    rewrite !bilinear_left by side.
+    rewrite !bilinear_right by side.
     rewrite fp12_mul_one_r.
     reflexivity.
   Qed.
@@ -274,17 +293,18 @@ Section BLSSignature.
 
   Theorem aggregate_verify_3_spec :
     forall (sk1 sk2 sk3 : Z) (m : message),
+      in_range sk1 -> in_range sk2 -> in_range sk3 ->
       aggregate_verify_spec
         [m; m; m]
         [keygen sk1; keygen sk2; keygen sk3]
         (aggregate [sign sk1 m; sign sk2 m; sign sk3 m]).
   Proof.
-    intros sk1 sk2 sk3 m.
+    intros sk1 sk2 sk3 m H1 H2 H3.
     unfold aggregate_verify_spec. simpl.
     unfold sign, keygen.
-    rewrite !additive_left.
-    rewrite !bilinear_left.
-    rewrite !bilinear_right.
+    rewrite !additive_left by side.
+    rewrite !bilinear_left by side.
+    rewrite !bilinear_right by side.
     rewrite fp12_mul_one_r.
     reflexivity.
   Qed.
@@ -292,9 +312,6 @@ Section BLSSignature.
   (** ---------------------------------------------------------------- *)
   (** *** Theorem 4: Aggregate verification for n signers (same msg).  *)
   (** ---------------------------------------------------------------- *)
-
-  (** We prove the general n-signer case by induction on the list of
-      secret keys. Each signer signs the same message m. *)
 
   Fixpoint sign_all (sks : list Z) (m : message) : list G1 :=
     match sks with
@@ -315,60 +332,72 @@ Section BLSSignature.
     | S k => m :: repeat_msg m k
     end.
 
+  Lemma aggregate_sign_all_in_G1 :
+    forall (sks : list Z) (m : message),
+      sks <> [] -> Forall (fun sk => in_range sk) sks ->
+      in_G1 (aggregate (sign_all sks m)).
+  Proof.
+    intros sks m Hne Hall.
+    induction Hall as [| sk1 rest H1 Hrest IH].
+    - exfalso. apply Hne. reflexivity.
+    - destruct rest as [| sk2 rest'].
+      + simpl. unfold sign. side.
+      + change (aggregate (sign_all (sk1 :: sk2 :: rest') m))
+          with (g1_add (sign sk1 m) (aggregate (sign_all (sk2 :: rest') m))).
+        apply g1_add_in_G1.
+        * unfold sign. side.
+        * apply IH. discriminate.
+  Qed.
+
   (** Key helper: pairing of aggregate of honest signatures with g2
       equals the multi-pairing of hash with public keys. *)
   Lemma aggregate_pairing_n :
     forall (sks : list Z) (m : message),
-      sks <> [] ->
+      sks <> [] -> Forall (fun sk => in_range sk) sks ->
       e (aggregate (sign_all sks m)) g2_gen =
       multi_pairing (repeat_msg m (length sks)) (keygen_all sks).
   Proof.
-    intros sks m Hne.
-    induction sks as [| sk1 rest IH].
+    intros sks m Hne Hall.
+    induction Hall as [| sk1 rest H1 Hrest IH].
     - exfalso. apply Hne. reflexivity.
     - destruct rest as [| sk2 rest'].
-      + (* Base case: single signer *)
-        simpl. unfold sign, keygen.
-        rewrite bilinear_left.
-        rewrite bilinear_right.
+      + simpl. unfold sign, keygen.
+        rewrite bilinear_left by side.
+        rewrite bilinear_right by side.
         rewrite fp12_mul_one_r.
         reflexivity.
-      + (* Inductive step: sk1 :: sk2 :: rest' *)
-        change (sign_all (sk1 :: sk2 :: rest') m)
-          with (sign sk1 m :: sign_all (sk2 :: rest') m).
-        change (aggregate (sign sk1 m :: sign_all (sk2 :: rest') m))
+      + change (aggregate (sign_all (sk1 :: sk2 :: rest') m))
           with (g1_add (sign sk1 m) (aggregate (sign_all (sk2 :: rest') m))).
-        rewrite additive_left.
-        assert (Hne2 : (sk2 :: rest') <> []) by (intro H; discriminate H).
+        assert (Hne2 : (sk2 :: rest') <> []) by discriminate.
+        rewrite additive_left;
+          [| unfold sign; side | apply aggregate_sign_all_in_G1; assumption | side].
         rewrite (IH Hne2).
         change (keygen_all (sk1 :: sk2 :: rest'))
           with (keygen sk1 :: keygen_all (sk2 :: rest')).
         change (length (sk1 :: sk2 :: rest'))
           with (S (length (sk2 :: rest'))).
         simpl repeat_msg. simpl multi_pairing.
-        (* Now LHS has: fp12_mul (e (sign sk1 m) g2_gen) (multi_pairing ...)
-           and RHS has: fp12_mul (e (hash_to_curve m) (keygen sk1)) (multi_pairing ...)
-           We need: e(sign sk1 m, g2) = e(H(m), keygen sk1) *)
-        f_equal.
-        unfold sign, keygen.
-        rewrite bilinear_left.
-        rewrite bilinear_right.
+        assert (Hs : e (sign sk1 m) g2_gen = e (hash_to_curve m) (keygen sk1)).
+        { unfold sign, keygen.
+          rewrite bilinear_left by side.
+          rewrite bilinear_right by side.
+          reflexivity. }
+        rewrite Hs.
         reflexivity.
   Qed.
 
   (** The main n-signer aggregate verification theorem. *)
   Theorem aggregate_verify_n_correct :
     forall (sks : list Z) (m : message),
-      sks <> [] ->
+      sks <> [] -> Forall (fun sk => in_range sk) sks ->
       aggregate_verify_spec
         (repeat_msg m (length sks))
         (keygen_all sks)
         (aggregate (sign_all sks m)).
   Proof.
-    intros sks m Hne.
+    intros sks m Hne Hall.
     unfold aggregate_verify_spec.
-    apply aggregate_pairing_n.
-    exact Hne.
+    apply aggregate_pairing_n; assumption.
   Qed.
 
   (** ================================================================ *)
@@ -387,25 +416,26 @@ Section BLSSignature.
       The subgroup is the predicate [in_G1], and the pairing with the
       generator [g2_gen] is injective on it. *)
 
-  Variable in_G1 : G1 -> Prop.
-
-  Hypothesis sign_in_G1 : forall (sk : Z) (m : message), in_G1 (sign sk m).
+  Lemma sign_in_G1 : forall (sk : Z) (m : message), in_range sk -> in_G1 (sign sk m).
+  Proof. intros sk m Hsk. apply g1_scalar_mult_in_G1; [exact Hsk | apply hash_in_G1]. Qed.
 
   Hypothesis pairing_g2_gen_injective :
     forall P P' : G1, in_G1 P -> in_G1 P' -> e P g2_gen = e P' g2_gen -> P = P'.
 
   Theorem bls_signature_unique :
     forall (sk : Z) (m : message) (sig : G1),
-      in_G1 sig ->
+      in_range sk -> in_G1 sig ->
       verify (keygen sk) m sig = true ->
       sig = sign sk m.
   Proof.
-    intros sk m sig Hsig Hverify.
-    apply check_correct in Hverify.
-    apply pairing_g2_gen_injective; [exact Hsig | apply sign_in_G1 |].
+    intros sk m sig Hsk Hsig Hverify.
+    unfold verify, keygen in Hverify.
+    apply check_correct in Hverify; try side.
+    apply pairing_g2_gen_injective; [exact Hsig | apply sign_in_G1; exact Hsk |].
     rewrite Hverify.
-    unfold sign, keygen.
-    rewrite bilinear_left, bilinear_right.
+    unfold sign.
+    rewrite bilinear_left by side.
+    rewrite bilinear_right by side.
     reflexivity.
   Qed.
 
@@ -423,8 +453,6 @@ Section BLSSignature.
       multiplication of a generator of order [r] is injective on
       [0 <= a < r] (it is not injective on all of [Z], since
       [a] and [a + r] give the same point). *)
-  Variable r : Z.
-
   Hypothesis scalar_mult_injective_g2 :
     forall a b : Z, (0 <= a < r)%Z -> (0 <= b < r)%Z ->
       g2_scalar_mult a g2_gen = g2_scalar_mult b g2_gen -> a = b.
@@ -458,15 +486,16 @@ Section BLSSignature.
       that implies equal exponents (i.e., equal secret keys). *)
   Theorem wrong_key_implies_equal_exponents :
     forall (sk sk' : Z) (m : message),
+      in_range sk -> in_range sk' ->
       verify (keygen sk') m (sign sk m) = true ->
       fp12_pow (e (hash_to_curve m) g2_gen) sk =
       fp12_pow (e (hash_to_curve m) g2_gen) sk'.
   Proof.
-    intros sk sk' m Hverify.
-    apply check_correct in Hverify.
-    unfold sign, keygen in Hverify.
-    rewrite bilinear_left in Hverify.
-    rewrite bilinear_right in Hverify.
+    intros sk sk' m Hsk Hsk' Hverify.
+    unfold verify, sign, keygen in Hverify.
+    apply check_correct in Hverify; try side.
+    rewrite bilinear_left in Hverify by side.
+    rewrite bilinear_right in Hverify by side.
     exact Hverify.
   Qed.
 
@@ -483,7 +512,7 @@ Section BLSSignature.
   Proof.
     intros sk sk' m Hin Hnondeg Hsk Hsk' Hverify.
     apply (fp12_pow_injective _ _ _ Hin Hnondeg Hsk Hsk').
-    exact (wrong_key_implies_equal_exponents sk sk' m Hverify).
+    exact (wrong_key_implies_equal_exponents sk sk' m Hsk Hsk' Hverify).
   Qed.
 
 End BLSSignature.

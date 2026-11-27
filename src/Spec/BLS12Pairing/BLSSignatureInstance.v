@@ -26,6 +26,9 @@ Require Import Theory.BLS12Pairing.Pairing.
 Require Import Theory.BLS12Pairing.Bilinearity.
 Require Import Theory.BLS12Pairing.BLSSignature.
 Require Import Spec.HashToCurve.
+Require Spec.HashToCurveG2.
+Require Theory.BLS12Pairing.Frob381.
+Require Stdlib.Strings.String.
 
 Local Notation byte := Byte.byte.
 
@@ -61,9 +64,14 @@ Definition affine_to_G1 (pt : HashToCurve.affine_point) : G1 :=
 (** * Concrete hash-to-curve as G1-valued function                     *)
 (* ================================================================== *)
 
-(** Domain separation tag for BLS signatures (RFC 9380, section 8.10).
-    Parameterized so users can supply the correct suite-specific DST. *)
-Parameter bls_dst : list byte.
+(** Domain separation tag of the basic BLS signature scheme with
+    signatures in G1 (draft-irtf-cfrg-bls-signature, section 4.2.1). *)
+Module BlsDst.
+  Import Stdlib.Strings.String.
+  Definition dst : list byte :=
+    list_byte_of_string "BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_"%string.
+End BlsDst.
+Definition bls_dst : list byte := BlsDst.dst.
 
 (** Concrete hash-to-curve: message bytes -> G1 point. *)
 Definition bls12_hash_to_curve (msg : list byte) : G1 :=
@@ -86,22 +94,35 @@ Definition bls12_g1_add (P Q : G1) : G1 :=
 Definition bls12_g1_scalar_mult (k : Z) (P : G1) : G1 :=
   affine_to_G1 (HashToCurve.scalar_mul (Z.to_nat (Z.abs k)) (G1_to_affine P)).
 
-(** G2 scalar multiplication (abstract — no concrete G2 group law
-    is defined in HashToCurve.v, which only covers G1).
-    We leave this as a parameter. *)
+(** G2 scalar multiplication: lift HashToCurveG2.scalar_mul_g2 to G2Affine. *)
+Definition affine_to_G2 (pt : HashToCurveG2.affine_point_g2) : G2 :=
+  match pt with
+  | Some (x, y) => mk_g2_affine bls12_p_pos x y false
+  | None => mk_g2_affine bls12_p_pos (@F.zero bls12_p_pos, @F.zero bls12_p_pos)
+                         (@F.zero bls12_p_pos, @F.zero bls12_p_pos) true
+  end.
+
+Definition G2_to_affine (Q : G2) : HashToCurveG2.affine_point_g2 :=
+  if g2_infinity bls12_p_pos Q
+  then None
+  else Some (g2_x bls12_p_pos Q, g2_y bls12_p_pos Q).
+
+Definition bls12_g2_scalar_mult (k : Z) (Q : G2) : G2 :=
+  affine_to_G2 (HashToCurveG2.scalar_mul_g2 (Z.to_nat (Z.abs k)) (G2_to_affine Q)).
 
 (* ================================================================== *)
 (** * Frobenius constants (needed for pairing/pairing_check)           *)
 (* ================================================================== *)
 
 (** These are the Frobenius constants for BLS12-381.
-    gamma1^{p^2}, gamma2^{p^2}, coeff_p2_c1.
-    We leave them as parameters since they are large constants
-    that don't affect the structure of the signature proofs. *)
-Parameter gamma1_p2 gamma2_p2 coeff_p2_c1 : Fp2.
+    gamma1^{p^2}, gamma2^{p^2}, coeff_p2_c1, from [Frob381]. *)
+Definition gamma1_p2 : Fp2 := Frob381.gamma1_p2_381.
+Definition gamma2_p2 : Fp2 := Frob381.gamma2_p2_381.
+Definition coeff_p2_c1 : Fp2 := Frob381.c1_p2_381.
 
 (** Decidable equality on Fp12 (needed for pairing_check). *)
-Parameter fp12_eq_dec : forall (a b : Fp12), {a = b} + {a <> b}.
+Definition fp12_eq_dec : forall (a b : Fp12), {a = b} + {a <> b}.
+Proof. repeat decide equality; apply ModularArithmeticTheorems.F.eq_dec. Defined.
 
 (* ================================================================== *)
 (** * G1 and G2 generators                                             *)
@@ -131,9 +152,6 @@ Definition g2_generator : G2 :=
      F.of_Z bls12_p_pos 0x0606c4a02ea734cc32acd2b02bc28b99cb3e287e85a763af267492ab572e99ab3f370d275cec1da1aaa9075ff05f79be)
     false.
 
-(** Abstract G2 scalar multiplication (no concrete group law for G2
-    is defined at the spec level). *)
-Parameter bls12_g2_scalar_mult : Z -> G2 -> G2.
 
 (* ================================================================== *)
 (** * Instantiation of BLS signature scheme                            *)

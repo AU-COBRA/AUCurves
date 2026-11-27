@@ -17,8 +17,9 @@
     subgroups.  Stating them as hypotheses leaves it to the user to supply
     exactly those instances.
 
-    No formal proof of pairing bilinearity exists in any proof assistant
-    as of 2026; it requires divisor theory on elliptic curves.
+    The Commitments development, which depends on this one, proves
+    bilinearity of the BLS12-381 instance at the generators through the
+    Tate pairing; this file cannot import that proof.
 *)
 
 From Stdlib Require Import ZArith.ZArith Eqdep_dec.

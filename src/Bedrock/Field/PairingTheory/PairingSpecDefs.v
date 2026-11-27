@@ -1,9 +1,8 @@
 (** * PairingSpecDefs: the optimal-ate pairing recipe, without the Miller-function model.
 
     The definitions of [PairingSpec.v] ([frobenius_Q], [frobenius2_Q], [apply_correction(s)],
-    [final_exp_easy], [final_exp_hard], [final_exp], [optimal_ate]), moved here verbatim so that
-    they can be imported without the [MillerFunctionModel] section of [PairingSpec.v] (whose
-    [tate_bilinear_left] is [Admitted]).  [PairingSpec.v] re-exports this file.
+    [final_exp_easy], [final_exp_hard], [final_exp], [optimal_ate]).  [PairingSpec.v]
+    re-exports this file.
 
     The definitions live in a module [PairingSpec], exported, so that both the unqualified names
     and the qualified names [PairingSpec.optimal_ate] etc. used by the importers of

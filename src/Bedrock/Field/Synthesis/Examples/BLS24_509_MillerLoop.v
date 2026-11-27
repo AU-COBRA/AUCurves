@@ -6,7 +6,7 @@
     with quartic twist, so G2 points are in Fp4 (affine).
 
     |z| = 0x800000ffff801 (52 bits), z < 0.
-    The loop iterates bits 51 down to 0 (MSB = bit 51 initializes T = Q).
+    The loop iterates bits 50 down to 0 (51 iterations); the MSB, bit 51, is the initialisation T = Q.
     Final conjugation is applied since z < 0.
 
     Functions defined:
@@ -472,7 +472,7 @@ Section BLS24_MillerLoop.
         fp24_set_one "f";
         cmd.call [] fp4_copy_name [expr.var "t_x"; expr.var "q_x"];
         cmd.call [] fp4_copy_name [expr.var "t_y"; expr.var "q_y"];
-        cmd.set "i" (expr.literal 52);
+        cmd.set "i" (expr.literal 51);
         cmd.while (expr.var "i") miller_loop_iteration;
         (* z < 0: negate t_y and conjugate f *)
         cmd.call [] fp4_opp_name [expr.var "t_y"; expr.var "t_y"];

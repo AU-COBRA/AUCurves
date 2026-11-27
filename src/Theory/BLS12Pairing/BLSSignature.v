@@ -372,28 +372,42 @@ Section BLSSignature.
   Qed.
 
   (** ================================================================ *)
-  (** ** Part 3: Unforgeability (statement only)                         *)
+  (** ** Part 3: Uniqueness of signatures                                *)
   (** ================================================================ *)
 
-  (** Unforgeability cannot be proved from bilinearity alone — it
-      requires a computational hardness assumption (co-CDH in G1).
+  (** Unforgeability (EUF-CMA) is a computational statement: every
+      efficient adversary with a signing oracle forges with negligible
+      probability, under the co-CDH assumption (Boneh, Lynn, Shacham,
+      "Short signatures from the Weil pairing", J. Cryptology 2004).  It
+      is a statement about games and probabilities and is not formalized
+      in this file.
 
-      We state it as an axiom to document the security claim.
-      The axiom says: if a signature verifies, then either it was
-      honestly computed, or the co-CDH assumption is broken.
+      What holds deterministically is uniqueness: in the prime-order
+      subgroup, the honest signature is the only signature that verifies.
+      The subgroup is the predicate [in_G1], and the pairing with the
+      generator [g2_gen] is injective on it. *)
 
-      This is the standard formulation from:
-        Boneh, Lynn, Shacham. "Short signatures from the Weil pairing."
-        Journal of Cryptology, 2004.
-  *)
+  Variable in_G1 : G1 -> Prop.
 
-  (** Abstract proposition: the co-CDH problem in G1 has been solved. *)
-  Variable co_CDH_broken : Prop.
+  Hypothesis sign_in_G1 : forall (sk : Z) (m : message), in_G1 (sign sk m).
 
-  Axiom bls_euf_cma :
+  Hypothesis pairing_g2_gen_injective :
+    forall P P' : G1, in_G1 P -> in_G1 P' -> e P g2_gen = e P' g2_gen -> P = P'.
+
+  Theorem bls_signature_unique :
     forall (sk : Z) (m : message) (sig : G1),
+      in_G1 sig ->
       verify (keygen sk) m sig = true ->
-      sig = sign sk m \/ co_CDH_broken.
+      sig = sign sk m.
+  Proof.
+    intros sk m sig Hsig Hverify.
+    apply check_correct in Hverify.
+    apply pairing_g2_gen_injective; [exact Hsig | apply sign_in_G1 |].
+    rewrite Hverify.
+    unfold sign, keygen.
+    rewrite bilinear_left, bilinear_right.
+    reflexivity.
+  Qed.
 
   (** ================================================================ *)
   (** ** Auxiliary properties                                             *)
@@ -405,21 +419,23 @@ Section BLSSignature.
       verify pk m sig = verify pk m sig.
   Proof. reflexivity. Qed.
 
-  (** Two different secret keys produce different public keys
-      (assuming the pairing is non-degenerate and the group has
-       prime order). Stated as a conditional. *)
+  (** Secret keys are residues modulo the group order [r]; scalar
+      multiplication of a generator of order [r] is injective on
+      [0 <= a < r] (it is not injective on all of [Z], since
+      [a] and [a + r] give the same point). *)
+  Variable r : Z.
+
   Hypothesis scalar_mult_injective_g2 :
-    forall a b : Z,
+    forall a b : Z, 0 <= a < r -> 0 <= b < r ->
       g2_scalar_mult a g2_gen = g2_scalar_mult b g2_gen -> a = b.
 
   Theorem keygen_injective :
-    forall sk1 sk2 : Z,
+    forall sk1 sk2 : Z, 0 <= sk1 < r -> 0 <= sk2 < r ->
       keygen sk1 = keygen sk2 -> sk1 = sk2.
   Proof.
-    intros sk1 sk2 H.
+    intros sk1 sk2 H1 H2 H.
     unfold keygen in H.
-    apply scalar_mult_injective_g2.
-    exact H.
+    exact (scalar_mult_injective_g2 _ _ H1 H2 H).
   Qed.
 
   (** Verification with wrong key fails (assuming hash_to_curve hits
@@ -428,12 +444,14 @@ Section BLSSignature.
     forall m : message,
       exists k : Z, hash_to_curve m = g1_scalar_mult k g1_gen.
 
-  (** If fp12_pow is injective on the base (which holds for generators),
-      then wrong-key verification implies key equality. *)
+  (** For [P] in the order-[r] subgroup with [e P g2_gen <> 1], the
+      pairing value has order [r], so its powers are injective on
+      [0 <= a < r]. *)
   Hypothesis fp12_pow_injective :
-    forall (base : Fp12) (a b : Z),
-      base <> fp12_one ->
-      fp12_pow base a = fp12_pow base b ->
+    forall (P : G1) (a b : Z),
+      in_G1 P -> e P g2_gen <> fp12_one ->
+      0 <= a < r -> 0 <= b < r ->
+      fp12_pow (e P g2_gen) a = fp12_pow (e P g2_gen) b ->
       a = b.
 
   (** Verification with the wrong key reduces to a pairing equality
@@ -452,16 +470,19 @@ Section BLSSignature.
     exact Hverify.
   Qed.
 
-  (** Corollary: if the pairing base is non-trivial, wrong-key
-      verification implies the secret keys are equal. *)
+  (** Corollary: if the hashed point lies in the subgroup and its pairing
+      with [g2_gen] is non-trivial, wrong-key verification implies the
+      secret keys are equal. *)
   Corollary wrong_key_contradiction :
     forall (sk sk' : Z) (m : message),
+      in_G1 (hash_to_curve m) ->
       e (hash_to_curve m) g2_gen <> fp12_one ->
+      0 <= sk < r -> 0 <= sk' < r ->
       verify (keygen sk') m (sign sk m) = true ->
       sk = sk'.
   Proof.
-    intros sk sk' m Hnondeg Hverify.
-    apply (fp12_pow_injective _ _ _ Hnondeg).
+    intros sk sk' m Hin Hnondeg Hsk Hsk' Hverify.
+    apply (fp12_pow_injective _ _ _ Hin Hnondeg Hsk Hsk').
     exact (wrong_key_implies_equal_exponents sk sk' m Hverify).
   Qed.
 

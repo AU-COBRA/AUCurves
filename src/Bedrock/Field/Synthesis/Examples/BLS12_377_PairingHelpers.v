@@ -1600,15 +1600,13 @@ Section BLS12_377_PairingHelpers.
        local Let bindings when fp6_prefix = "bls377_Fp6_". *)
     Instance spec_of_Fp6_mul_fp2 : spec_of "bls377_Fp6_mul_fp2" :=
       PairingFieldOps.spec_of_Fp6_mul_fp2
-        (Fp_rep := bls377_Fp_rep) (Fp_rep_ok := bls377_Fp_rep_ok)
-        (beta := bls377_beta) (xi_re := bls377_xi_re) (xi_im := bls377_xi_im)
-        (fp12_prefix := fp12_prefix) (fp6_prefix := fp6_prefix) (fp2_prefix := fp2_prefix).
+        (prime_parameters := bls377_pf_params) (F_representation := bls377_Fp_rep)
+        bls377_beta bls377_xi_re bls377_xi_im fp6_prefix fp2_prefix.
 
     Instance spec_of_Fp6_mul_by_v : spec_of "bls377_Fp6_mul_by_v" :=
       DodecicFieldExtensionsSqr.spec_of_Fp6_mul_by_v
-        (Fp_rep := bls377_Fp_rep) (beta := bls377_beta)
-        (xi_re := bls377_xi_re) (xi_im := bls377_xi_im)
-        (fp12_prefix := fp12_prefix) (fp6_prefix := fp6_prefix) (fp2_prefix := fp2_prefix).
+        (prime_parameters := bls377_pf_params) (F_representation := bls377_Fp_rep)
+        bls377_beta bls377_xi_re bls377_xi_im fp6_prefix fp2_prefix.
 
     (* Fp6 loose → tight bounds conversion.
        At the Fp level, loose and tight bounds are equivalent (bounds_equiv).

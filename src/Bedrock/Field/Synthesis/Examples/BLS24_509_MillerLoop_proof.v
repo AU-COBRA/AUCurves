@@ -1,6 +1,6 @@
 (** * BLS24-509 Miller Loop WP Proof
     Standalone WP correctness proof for bls24_miller_loop from BLS24_509_MillerLoop.v.
-    Uses Loops.while_localsmap with a 52->0 nat measure.
+    Uses Loops.while_localsmap with a 51->0 nat measure.
 
     Tower: Fp -> Fp2 -> Fp4 -> Fp8 -> Fp24
     G2 points live in Fp4 (quartic twist).
@@ -12,7 +12,7 @@
     - Master sep construction (Qed)
     - Function body (Admitted) -- decomposed into 4 Admitted blocks:
       (1) bls24_miller_loop_ok        -- main WP body
-      (2) bls24_miller_init_ok        -- init: 24 from_word + 2 fp4_copy + set i=52
+      (2) bls24_miller_init_ok        -- init: 24 from_word + 2 fp4_copy + set i=51
       (3) bls24_miller_loop_body_step -- loop body preserves invariant
       (4) bls24_miller_postloop_ok    -- post-loop: opp + conj + copy + dealloc
 *)
@@ -212,7 +212,7 @@ Section BLS24_MillerLoopProof.
     (* ============================================================ *)
 
     (** The loop invariant relates stack-allocated FElems, input FElems,
-        and the locals map. The measure v counts down from 52 to 0.
+        and the locals map. The measure v counts down from 51 to 0.
         At each iteration, the loop body decrements i by 1.
 
         Invariant asserts:
@@ -600,10 +600,10 @@ Section BLS24_MillerLoopProof.
 
         The proof would proceed as:
         1. Unfold miller_loop_full_body + cmd_seq_list
-        2. Process init: 24 from_word calls + 2 fp4_copy + set i=52
+        2. Process init: 24 from_word calls + 2 fp4_copy + set i=51
            via repeat straightline + straightline_call
         3. Apply Loops.while_localsmap with:
-             v0 := 52, lt := Nat.lt,
+             v0 := 51, lt := Nat.lt,
              invariant := miller_loop_inv ...
         4. Well-foundedness: exact lt_wf
         5. Initial invariant: from init phase (cf. bls24_miller_init_ok)
@@ -690,8 +690,8 @@ Section BLS24_MillerLoopProof.
     Proof.
       (* Proof plan:
          1. Unfold miller_loop_full_body, cmd_seq_list, fp24_set_one
-         2. Process 24 from_word + 2 fp4_copy + set i=52 (init phase)
-         3. Apply Loops.while_localsmap with v0:=52, lt:=Nat.lt,
+         2. Process 24 from_word + 2 fp4_copy + set i=51 (init phase)
+         3. Apply Loops.while_localsmap with v0:=51, lt:=Nat.lt,
             invariant := miller_loop_inv ...
          4. Wire bls24_miller_loop_body_step for loop body
          5. Wire bls24_miller_postloop_ok for postloop + dealloc *)
@@ -779,20 +779,20 @@ Section BLS24_MillerLoopProof.
       cbv [map.putmany_of_list_zip]. eexists. split. { exact eq_refl. }
 
       (* ================================================================= *)
-      (* Step 4: set i = 52                                                  *)
+      (* Step 4: set i = 51                                                  *)
       (* ================================================================= *)
-      (* Manually process cmd.seq + cmd.set "i" 52 without introducing named
+      (* Manually process cmd.seq + cmd.set "i" 51 without introducing named
          variables, to avoid polluting the namespace for the loop body. *)
       unfold1_cmd_goal; cbv beta match delta [cmd_body]. (* peel cmd.seq *)
       unfold1_cmd_goal; cbv beta match delta [cmd_body]. (* expose cmd.set *)
-      (* Goal: ∃ v, dexpr m l (expr.literal 52) v ∧ dlet! l' := map.put l "i" v in ... *)
-      exists (word.of_Z 52).
+      (* Goal: ∃ v, dexpr m l (expr.literal 51) v ∧ dlet! l' := map.put l "i" v in ... *)
+      exists (word.of_Z 51).
       split.
-      { (* Prove dexpr m l (expr.literal 52) (word.of_Z 52) *)
+      { (* Prove dexpr m l (expr.literal 51) (word.of_Z 51) *)
         cbv [WeakestPrecondition.expr WeakestPrecondition.expr_body
              WeakestPrecondition.literal]. exact eq_refl. }
       unfold dlet.dlet; cbv beta.
-      (* Goal: WP (cmd.seq (while...) ...) tr m (map.put l "i" (word.of_Z 52)) post *)
+      (* Goal: WP (cmd.seq (while...) ...) tr m (map.put l "i" (word.of_Z 51)) post *)
       unfold1_cmd_goal; cbv beta match delta [cmd_body]. (* peel cmd.seq (while...) *)
 
       (* ================================================================= *)
@@ -804,7 +804,7 @@ Section BLS24_MillerLoopProof.
          - a_f has f_new (tight bounded from fp24_set_one)
          - a_tx has q_x (copied from fp4_copy)
          - a_ty has q_y (copied from fp4_copy)
-         - locals have "i" = 52
+         - locals have "i" = 51
          - Everything else unchanged *)
 
       (* Extract fp4_copy postconditions for tx and ty *)
@@ -814,11 +814,11 @@ Section BLS24_MillerLoopProof.
       (* From Hsep2, the copy gave us q_x at a_tx *)
       (* From Hsep3, the copy gave us q_y at a_ty *)
 
-      (* The locals after "set i = 52": l with "i" added *)
-      (* After repeat straightline from set i=52, locals have "i" updated *)
+      (* The locals after "set i = 51": l with "i" added *)
+      (* After repeat straightline from set i=51, locals have "i" updated *)
 
       eapply Loops.while_localsmap
-        with (v0 := 52%nat)
+        with (v0 := 51%nat)
              (lt := Nat.lt)
              (invariant := miller_loop_inv a_f a_tx a_ty a_lam a_tmp1 a_tmp2 a_line
                       pout p_px p_py p_qx p_qy p_x p_y q_x q_y old_out Rr tr).
@@ -826,7 +826,7 @@ Section BLS24_MillerLoopProof.
       (* Well-founded *)
       { exact Wf_nat.lt_wf. }
 
-      (* Initial invariant at v=52 *)
+      (* Initial invariant at v=51 *)
       { (* From the fp4_copy postconditions and fp24_set_one postcondition,
            we have the invariant ready. *)
         unfold miller_loop_inv.
@@ -852,9 +852,9 @@ Section BLS24_MillerLoopProof.
         split.
         { (* Sep: combine all FElems *)
           ecancel_assumption. }
-        (* Locals: from the invariant we need map.get for "i"=52 and all variables *)
-        (* After "set i=52" + repeat straightline, the locals are updated.
-           The locals are map.put l "i" (word.of_Z 52). *)
+        (* Locals: from the invariant we need map.get for "i"=51 and all variables *)
+        (* After "set i=51" + repeat straightline, the locals are updated.
+           The locals are map.put l "i" (word.of_Z 51). *)
         split.
         { rewrite map.get_put_same. reflexivity. }
         split. { rewrite map.get_put_diff by congruence. exact Hlf. }
@@ -1344,8 +1344,8 @@ Section BLS24_MillerLoopProof.
            fp24_set_one "f"          -- 24 from_word calls
            fp4_copy [t_x; q_x]      -- copy Q.x -> T.x
            fp4_copy [t_y; q_y]      -- copy Q.y -> T.y
-           set i = 52               -- loop counter
-           while (i) { iteration }  -- main loop (52 -> 0)
+           set i = 51               -- loop counter
+           while (i) { iteration }  -- main loop (51 -> 0)
            fp4_opp [t_y; t_y]       -- negate T.y (z < 0)
            fp8_opp [c1(f); c1(f)]   -- conjugate f
            fp24_copy [out; f]       -- copy result *)
@@ -1424,16 +1424,16 @@ Section BLS24_MillerLoopProof.
     Qed.
 
     (* ============================================================ *)
-    (* Phase 1: Init — 24 from_word + 2 fp4_copy + set i=52         *)
+    (* Phase 1: Init — 24 from_word + 2 fp4_copy + set i=51         *)
     (* ============================================================ *)
 
-    (** After the init phase, the invariant holds at v=52:
+    (** After the init phase, the invariant holds at v=51:
         - f = 1 (Fp24 identity, tight bounded via 24 from_word)
         - t_x = q_x (copied, tight bounded from Hbqx)
         - t_y = q_y (copied, tight bounded from Hbqy)
         - All other stack FElems (lam, tmp1, tmp2, line) unchanged
         - Locals bind f, t_x, t_y, lambda, tmp1, tmp2, line, out,
-          p_x, p_y, q_x, q_y, and i=52 *)
+          p_x, p_y, q_x, q_y, and i=51 *)
     Lemma bls24_miller_init_ok :
       forall functions
         (HFp4copy : spec_of_Fp4_felem_copy functions)
@@ -1466,7 +1466,7 @@ Section BLS24_MillerLoopProof.
         exists m' l',
           miller_loop_inv a_f a_tx a_ty a_lam a_tmp1 a_tmp2 a_line
             pout p_px p_py p_qx p_qy p_x p_y q_x q_y old_out Rr tr
-            52 tr m' l' /\
+            51 tr m' l' /\
           (* Init commands produce WP for the continuation *)
           True.
     Proof.
@@ -1496,7 +1496,7 @@ Section BLS24_MillerLoopProof.
       set (l' := map.put (map.put (map.put (map.put (map.put (map.put
         (map.put (map.put l
           "lambda" a_lam) "tmp1" a_tmp1) "tmp2" a_tmp2) "line" a_line)
-        "out" pout) "p_x" p_px) "p_y" p_py) "i" (word.of_Z 52)).
+        "out" pout) "p_x" p_px) "p_y" p_py) "i" (word.of_Z 51)).
       exists m', l'.
       split; [| exact I].
       (* Establish miller_loop_inv *)

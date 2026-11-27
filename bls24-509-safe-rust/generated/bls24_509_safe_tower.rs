@@ -635,7 +635,7 @@ pub fn bls24_miller_loop(mut out: &mut Fp24, p_x: &Fp, p_y: &Fp, q_x: &Fp4, q_y:
     bls24_Fp4_felem_copy(&mut t_x, &q_x);
     bls24_Fp4_felem_copy(&mut t_y, &q_y);
     let mut i: u64;
-    i = 52u64;
+    i = 51u64;
     while i != 0 {
         i = i.wrapping_sub(1u64);
         bls24_Fp4_square(&mut tmp1, &t_x);

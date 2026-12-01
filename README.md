@@ -1,150 +1,94 @@
 # AUCurves
 
-Rocq verification of elliptic curve cryptography using the
-[fiat-crypto](https://github.com/mit-plv/fiat-crypto) /
-[bedrock2](https://github.com/mit-plv/bedrock2) /
-[Rupicola](https://github.com/mit-plv/rupicola) stack, with
-[Jasmin](https://github.com/jasmin-lang/jasmin) as a verified-assembly
-back-end for the curve leaves.
+AUCurves is a Rocq development of verified implementations of elliptic curves, with BLS12-381 as
+the main curve. Following [Fiat Cryptography](https://github.com/mit-plv/fiat-crypto), field
+arithmetic is synthesized from its specification. The extension-field tower, the Miller loop, the
+final exponentiation and the group operations are written in
+[bedrock2](https://github.com/mit-plv/bedrock2) and proved with its weakest-precondition calculus,
+partly through [Rupicola](https://github.com/mit-plv/rupicola).
+[Jasmin](https://github.com/jasmin-lang/jasmin) is the back end to x86-64 assembly.
 
-New here? Read [START-HERE.md](START-HERE.md) first — it maps the work onto
-its three papers and tells you what to read in what order.
+## Main results
 
-## What is verified
+The bedrock2 implementation of the optimal ate pairing on BLS12-381 computes, for points on the
+curve, the value of a Rocq functional pairing
+([`bls12_pairing_functional_unconditional`](src/Bedrock/Field/Synthesis/Examples/BLS12_PairingFunctionalLeaves.v)).
+This functional pairing is bilinear and non-degenerate on the subgroups of order r; the
+[Commitments](https://github.com/SSProve/Commitments) development proves it
+([`BLS12_Bilinear.v`](https://github.com/SSProve/Commitments/blob/main/theories/Concrete/Pairing/BLS12_Bilinear.v)).
 
-Pairing-friendly curves paper:
+For the BLS12-381 base field, the Jasmin translation of Fiat Cryptography's multiplication meets
+the Fiat Cryptography contract ([`bls12_mul_fiat`](src/Jasmin/Ast/BLS12LeafFiat.v)). Under that
+contract, the x86-64 code that the Jasmin compiler produces computes the field multiplication
+([`bls12_mul_asm`](src/Jasmin/Ast/BLS12LeafAsm.v)). The same two theorems hold for squaring,
+addition and subtraction.
 
-- **Pairing curves**: BLS12-381, BLS12-377, BN254, BN256, BN446, BLS24-509, BW6-761
-- **General-purpose curves**: P-224, P-256, P-384, P-521, secp256k1, Pallas, Vesta (Pasta), Curve25519
-- **Operations**: G1/G2 point addition, scalar multiplication (GLV, wNAF), Miller loop, final exponentiation, constant-time modular inversion
-- **Hash-to-curve**: G1 and G2 (SWU + isogeny), SHAKE-256 via verified Keccak
+## Group operations
 
-Commitments paper (built on the pairings above):
+On BLS12-381 the following bedrock2 functions return a point equal to the expected scalar
+multiple of their input:
+- G1 double-and-add scalar multiplication
+  ([`g1_scalar_mul_closed`](src/Bedrock/BLS12_MSM_Closed.v)) and its constant-time variant
+  ([`g1_scalar_mul_ct_closed`](src/Bedrock/BLS12_G1_CT_Closed.v));
+- GLV scalar multiplication, which returns k₁·P + k₂·φ(P)
+  ([`g1_glv_closed`](src/Bedrock/BLS12_GLV_Closed.v));
+- G2 scalar multiplication, plain and constant-time
+  ([`g2_scalar_mul_closed`](src/Bedrock/BLS12_G2_ScalarMul.v),
+  [`g2_scalar_mul_ct_closed`](src/Bedrock/BLS12_G2_ScalarMulCT.v));
+- multi-scalar multiplication in G1 ([`msm_bls12_closed`](src/Bedrock/BLS12_MSM_Closed.v)).
 
-- Pedersen-KZG correctness, evaluation binding, polynomial binding, hiding
-- Schnorr / linear special-soundness layer
-- Multi-scalar multiplication (MSM)
-- bedrock2 → safe-Rust extraction pipeline (BLS12-381, BN254, BN256, BN446)
-- bedrock2 → Jasmin extraction backend
+On P-256, wNAF scalar multiplication returns a point on the curve that is projectively equal to
+k·P for 0 ≤ k < 2²⁵⁶
+([`p256_wnaf_single_full`](src/Bedrock/Group/ScalarMult/P256_wNAF_Instance.v)).
 
-Signal-messenger paper:
+## Other pairing curves
 
-- Curve25519 / Ed25519 / XEdDSA, Ristretto255, ML-KEM-768, SHA-2 family
-- Protocol composition (X3DH, PQXDH, Double Ratchet, Sender Keys, SPQR)
+On BN254, the pairing computes the optimal ate pairing of the specification
+([`bn254_pairing_dsd_optimal_correct`](src/Bedrock/BN254_PairingCorrect.v)). The theorem assumes
+that the Miller loop, the final exponentiation and the point loaders meet their functional
+specifications. For BLS12-377
+([`BLS12_377_PairingTop.v`](src/Bedrock/Field/Synthesis/Examples/BLS12_377_PairingTop.v)) and for
+the BLS24-509 Miller loop
+([`bls24_miller_loop_ok`](src/Bedrock/Field/Synthesis/Examples/BLS24_509_MillerLoop_proof.v)), the
+theorems state termination, memory safety, preservation of the frame and bounds on the outputs.
 
-## Directory structure
+## Hash to curve
 
-```
-src/                       Rocq proofs (see breakdown below)
-curve25519-jasmin-rs/      Rust runtime for the Signal stack (also hosts the
-                           14-prime Bernstein–Yang divstep port from which
-                           safegcd-rs/ is carved)
-safegcd-rs/                Standalone Bernstein–Yang inverse crate; all 14
-                           primes available as safegcd_<curve> modules
-Signal/                    Sigma-protocol theories (Lizard, LinearSigma, Poksho)
+The `hash_to_curve` construction of [RFC 9380](https://www.rfc-editor.org/rfc/rfc9380) for G1
+and G2 of BLS12-381 is specified in Gallina ([`HashToCurve.v`](src/Spec/HashToCurve.v)). The
+simplified SWU map followed by the isogeny returns a point on the curve for every field element
+([`map_produces_curve_points_proof`](src/Spec/HashToCurveProof.v)), and the G2 construction
+returns a point on the twist
+([`hash_to_curve_g2_on_curve`](src/Spec/HashToCurveProof_G2.v)).
 
-# Pairing curves
-bls12-381-safe-rust/       Packaged crate (full field + pairing tower)
-bn254-safe-rust/           Packaged crate (full field + pairing tower)
-bn256-safe-rust/           Packaged crate (full field + pairing tower)
-bn446-safe-rust/           Packaged crate (full field + pairing tower)
-bls12-377-safe-rust/       fiat-rust wrapper + fp_inv + Coq-extracted pairing tower
-                           (51 functions in generated/), 4 KAT tests pass
-bls24-509-safe-rust/       fiat-rust wrapper + fp_inv, 4 KAT tests pass
-bw6-761-safe-rust/         fiat-rust wrapper + fp_inv, 4 KAT tests pass
+## BLS signatures
 
-# Non-pairing curves (field ops via fiat-rust + safegcd CT inverse)
-p224-safe-rust/            field + fp_inv + G1 group ops (RCB add, CT scalar mul), 11 tests pass
-p256-safe-rust/            field + fp_inv + G1 group ops (RCB add, CT scalar mul), 11 tests pass
-p384-safe-rust/            field + fp_inv + G1 group ops (RCB add, CT scalar mul), 13 tests pass
-p521-safe-rust/            field (Solinas) + fp_inv + G1 group ops (RCB add, CT scalar mul), 11 tests pass
-secp256k1-safe-rust/       fiat-rust wrapper + fp_inv, 4 KAT tests pass
-pallas-safe-rust/          fiat-rust wrapper + fp_inv, 4 KAT tests pass
-vesta-safe-rust/           fiat-rust wrapper + fp_inv, 4 KAT tests pass
+For any pairing that satisfies the pairing laws on the subgroups of order r, a signature
+verifies under the key it was made with
+([`verify_correct`](src/Theory/BLS12Pairing/BLSSignature.v)). The same holds for an aggregate of
+n signatures on one message
+([`aggregate_verify_n_correct`](src/Theory/BLS12Pairing/BLSSignature.v)). A signature in G1 that
+verifies under a key equals the signature made with that key
+([`bls_signature_unique`](src/Theory/BLS12Pairing/BLSSignature.v)). Key generation is injective
+on [0, r) ([`keygen_injective`](src/Theory/BLS12Pairing/BLSSignature.v)), and a signature
+verifies only under the key that made it
+([`wrong_key_contradiction`](src/Theory/BLS12Pairing/BLSSignature.v)). The pairing laws,
+closure of G1 and G2, and the injectivity facts are hypotheses of these theorems, and the hash
+function is assumed to map into G1.
 
-src/
-├── Arithmetic/       Field arithmetic helpers (safegcd divstep certificate)
-├── Bedrock/          Bedrock2 WP proofs (see src/Bedrock/README.md)
-├── End2End/          End-to-end pipelines (X25519, XEdDSA, Ristretto, Rupicola)
-├── Hacspec/          Hacspec equivalence proofs for G1/G2
-├── Implementations/  C / CryptOpt reference implementations
-├── Jasmin/           Jasmin bridge: bedrock2 → psem semantics
-├── Spec/             High-level specifications (pairing, hash-to-curve, XEdDSA)
-└── Theory/           Mathematical foundations (see src/Theory/README.md)
-```
+## Trusted base
 
-Crate status:
+The theorems assume the Rocq kernel and the specifications of Fiat Cryptography and bedrock2.
+`expand_message_xmd` in the hash-to-curve specification uses an axiomatized SHA-256. The Rust
+crates (`*-safe-rust/`) and the deployed `.jazz` files are emitted by printers that are not
+verified. The base-field leaves above, which are translated inside Rocq, are the exception.
 
-- **Packaged** (full field + pairing tower + Miller loop): BLS12-381,
-  BN254, BN256, BN446.  See each crate's `README.md` for the public API.
-- **fiat-rust wrappers** (full field + CT inverse via safegcd): P-224,
-  P-256, P-384, P-521, secp256k1, Pallas, Vesta — thin wrappers around
-  `fiat-crypto/fiat-rust` (Montgomery for all but P-521, which uses
-  Solinas).  Each exposes a `fp_inv` that round-trips through the
-  Bernstein–Yang divstep core in `safegcd-rs/`, and ships 4 KAT tests
-  (`add_zero_identity`, `sub_self_is_zero`, `mul_one_identity`,
-  `invert_roundtrip`) — all passing.  The four NIST P-curve crates
-  additionally ship a `group` module (2026-08-26): projective G1 with
-  the RCB-2015 complete addition (general a≠0, transcribed from the
-  Qed-proved bedrock2 body in `src/Bedrock/Curve/P256_G1_Add_Spec.v`),
-  affine conversions, and fixed-length constant-time scalar
-  multiplication, validated by on-curve / n·G = O / group-law tests
-  (see `HAND_WRITTEN_AUDIT.md` for status and the verified-emission
-  replacement path in `src/Bedrock/Curve/NistG1AddRustCmd.v`).  Pallas / Vesta primes were added
-  to fiat-crypto by registering them in `fiat-crypto/Makefile.examples`
-  via `add_curve_keys WORD_BY_WORD_MONTGOMERY`; the generated
-  `pallas_64.rs` / `vesta_64.rs` are checked into `fiat-crypto/fiat-rust/src/`.
-- **No skeletons left** — all 13 generated crates are now real
-  wrappers.  BLS12-377, BLS24-509, BW6-761 were promoted to fiat-rust
-  wrappers via the same Makefile.examples + `word_by_word_montgomery`
-  Standalone-OCaml-CLI recipe used for Pallas/Vesta.  Extraction
-  timings: 9 s (BLS12-377, 6 limbs) → 28 s (BLS24-509, 8 limbs) →
-  3 min (BW6-761, 12 limbs).  BLS12-377 additionally ships the
-  Coq-extracted pairing tower (51 functions in `generated/`) from
-  `BLS12_377_Pairing.v` via `ExtractSafeTowerBLS12_377.v`.
+## Further reading
 
-The scaffolder lives at `scripts/scaffold_safe_rust.sh` — re-run it to
-regenerate any of the wrapper / skeleton crates from their templates.
-
-## Building
-
-The build needs Rocq 9 with the fiat-crypto and bedrock2 dependencies.
-Clone with `--recursive`, then:
-
-```bash
-ulimit -s unlimited
-export OCAMLRUNPARAM="b,l=1000000000"
-dune build
-```
-
-Only one `dune build` can hold `_build/.lock` at a time; for the heaviest
-files, add `-j 1` to avoid exhausting memory. [INSTALL.md](INSTALL.md) covers
-the opam toolchain, the submodule layout, and single-target builds.
-
-## Papers
-
-Published:
-
-- Rasmus Holdsbjerg-Larsen, Bas Spitters, Mikkel Milo, [A Verified Pipeline from a Specification Language to Optimized Safe Rust](https://popl22.sigplan.org/details/CoqPL-2022-papers/5/A-Verified-Pipeline-from-a-Specification-Language-to-Optimized-Safe-Rust), CoqPL 2022
-
-In preparation:
-
-- Diego Aranha, Rasmus Holdsbjerg-Larsen, Benjamin Salling Hvass, Bas Spitters,
-  *Synthesizing High-Assurance Implementations of Pairing Groups*. Verified
-  synthesis of pairing-friendly curves (BLS12-381, BLS12-377, BN254, BN256,
-  BN446, BLS24-509, BW6-761): G1/G2 group operations, scalar multiplication
-  (GLV, wNAF), Miller loop, final exponentiation, hash-to-curve.
-- *Verified cryptographic commitments* — Pedersen-KZG correctness, evaluation
-  binding, polynomial binding, hiding, and a Schnorr / linear special-soundness
-  layer, built on the pairings paper. Includes multi-scalar multiplication
-  (MSM), the bedrock2 → safe-Rust extraction pipeline (BLS12-381, BN254,
-  BN256, BN446), and the bedrock2 → Jasmin backend — i.e. the deployable
-  production stack for shipping commitments.
-- *Verified cryptography for the Signal messenger* — the primitives Signal
-  needs (X25519, Ed25519/XEdDSA, Ristretto255, ML-KEM-768, SHA-2 family)
-  and the protocol composition (X3DH, PQXDH, Double Ratchet, Sender Keys,
-  SPQR) on top of the verified core. Mirrors how `curve25519-dalek` already
-  builds on fiat-crypto, providing verified replacements for the remaining
-  unverified surface (group operations, scalar arithmetic, protocol glue).
-  The production Rust runtime lives in `curve25519-jasmin-rs/`; the
-  Sigma-protocol theories used by zkgroup live in `Signal/`.
+- [START-HERE.md](START-HERE.md): reading order through the development.
+- [INSTALL.md](INSTALL.md): toolchain and build.
+- [src/Bedrock/README.md](src/Bedrock/README.md) and [src/Theory/README.md](src/Theory/README.md):
+  the bedrock2 proofs and the mathematical theory.
+- Rasmus Holdsbjerg-Larsen, Bas Spitters, Mikkel Milo,
+  [A Verified Pipeline from a Specification Language to Optimized Safe Rust](https://popl22.sigplan.org/details/CoqPL-2022-papers/5/A-Verified-Pipeline-from-a-Specification-Language-to-Optimized-Safe-Rust),
+  CoqPL 2022.
